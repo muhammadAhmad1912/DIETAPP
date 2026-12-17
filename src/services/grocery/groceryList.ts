@@ -105,27 +105,26 @@ export async function generateGroceryList(options?: {
   const aggregated = aggregateFromPlans(plans);
 
   const previous = await getGroceryList();
-  const checkedIds = new Set(
-    preserveChecked
-      ? (previous?.items.filter((i) => i.checked).map((i) => i.id) ?? [])
-      : [],
-  );
+  const prevById = new Map(previous?.items.map((i) => [i.id, i]) ?? []);
   const plannedIds = new Set(aggregated.map((i) => i.id));
   const manualExtras =
-    previous?.items.filter(
-      (i) => i.manual && !plannedIds.has(i.id),
-    ) ?? [];
+    previous?.items.filter((i) => i.manual && !plannedIds.has(i.id)) ?? [];
 
   const list: GroceryList = {
     generated_at: new Date().toISOString(),
     range_start: startDate,
     range_end: endDate,
     items: [
-      ...aggregated.map((item) => ({
-        ...item,
-        checked: checkedIds.has(item.id),
-        manual: false as const,
-      })),
+      ...aggregated.map((item) => {
+        const prev = prevById.get(item.id);
+        return {
+          ...item,
+          checked: preserveChecked ? (prev?.checked ?? false) : false,
+          // Keep user notes / manual flag when the same item was customized
+          note: prev?.note ?? null,
+          manual: prev?.manual ?? false,
+        };
+      }),
       ...manualExtras.map((item) => ({
         ...item,
         checked: preserveChecked ? item.checked : false,

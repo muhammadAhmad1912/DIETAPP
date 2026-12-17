@@ -11,7 +11,8 @@ import Svg, {
 } from 'react-native-svg';
 import { useTheme } from '@/contexts/ThemeContext';
 import { format, parseISO } from 'date-fns';
-import { AppText } from '@/components/ui/AppText';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Icons } from '@/components/ui/Icon';
 
 interface Point {
   date: string;
@@ -114,8 +115,13 @@ export function LineChart({
 
   if (!chart) {
     return (
-      <View style={{ height, justifyContent: 'center', alignItems: 'center' }}>
-        <AppText muted>{emptyLabel}</AppText>
+      <View style={{ minHeight: height, justifyContent: 'center' }}>
+        <EmptyState
+          compact
+          icon={Icons.weight}
+          title="Not enough data"
+          message={emptyLabel}
+        />
       </View>
     );
   }

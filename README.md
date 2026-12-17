@@ -1,6 +1,6 @@
 # Diet Tracker
 
-Personal diet tracking app built with **Expo SDK 57**, **TypeScript**, **React Navigation**, and **Supabase**.
+Personal diet tracking app built with **Expo SDK 58**, **TypeScript**, **React Navigation**, and **Supabase**.
 
 ## Features
 

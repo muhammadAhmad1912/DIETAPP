@@ -1,13 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen } from '@/components/ui/Screen';
-import { AppText } from '@/components/ui/AppText';
+import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { useAppData } from '@/contexts/AppDataContext';
 import { lookupBarcode } from '@/services/barcode';
 import { localRepo } from '@/services/local/repository';
-import { useTheme } from '@/contexts/ThemeContext';
 import type { RootStackParamList } from '@/types/navigation';
 
 /**
@@ -15,7 +14,6 @@ import type { RootStackParamList } from '@/types/navigation';
  * Supports diettracker://quick-add?foodId=... or ?barcode=...
  */
 export function QuickAddScreen() {
-  const { colors } = useTheme();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'QuickAdd'>>();
@@ -84,10 +82,7 @@ export function QuickAddScreen() {
   return (
     <Screen>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator color={colors.primary} />
-        <AppText muted style={{ marginTop: 12 }}>
-          {message}
-        </AppText>
+        <LoadingBlock label={message} />
       </View>
     </Screen>
   );

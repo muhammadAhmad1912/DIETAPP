@@ -33,37 +33,7 @@ import { Radius, Spacing } from '@/theme/tokens';
 import type { DayMealPlan, Food, MealType } from '@/types/models';
 import type { RootStackParamList } from '@/types/navigation';
 import { friendlyDateLabel, toDateKey } from '@/utils/dates';
-
-function inventoryToFood(item: {
-  id: string;
-  name: string;
-  brand: string | null;
-  barcode: string | null;
-  calories: number | null;
-  protein_g: number | null;
-  carbs_g: number | null;
-  fat_g: number | null;
-  serving_size_g: number | null;
-}): Food {
-  const now = new Date().toISOString();
-  return {
-    id: `inv-${item.id}`,
-    name: item.name,
-    brand: item.brand,
-    barcode: item.barcode,
-    serving_size_g: item.serving_size_g ?? 100,
-    calories: item.calories ?? 0,
-    protein_g: item.protein_g ?? 0,
-    carbs_g: item.carbs_g ?? 0,
-    fat_g: item.fat_g ?? 0,
-    fiber_g: null,
-    source: 'custom',
-    is_favorite: false,
-    last_used_at: null,
-    created_at: now,
-    updated_at: now,
-  };
-}
+import { inventoryToFood, isDuplicateFood } from '@/utils/foodHelpers';
 
 const mealIcons: Record<MealType, typeof Icons.breakfast> = {
   breakfast: Icons.breakfast,
@@ -104,10 +74,6 @@ export function MealPlannerScreen() {
     setPlan(next);
   }, [selectedDate]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   useFocusEffect(
     useCallback(() => {
       void load();
@@ -116,30 +82,31 @@ export function MealPlannerScreen() {
 
   useEffect(() => {
     if (!pickerSlot) return;
+    let cancelled = false;
     const handle = setTimeout(() => {
       void (async () => {
         const q = query.trim().toLowerCase();
         if (!q) {
-          setResults([]);
+          if (!cancelled) setResults([]);
           return;
         }
         const foods = await searchFoods(query);
+        if (cancelled) return;
         const fromInventory = inventoryItems
           .filter(
             (item) =>
               item.name.toLowerCase().includes(q) ||
               (item.brand?.toLowerCase().includes(q) ?? false),
           )
-          .map(inventoryToFood);
-        setResults([
-          ...foods,
-          ...fromInventory.filter(
-            (inv) => !foods.some((f) => f.name === inv.name),
-          ),
-        ]);
+          .map(inventoryToFood)
+          .filter((inv) => !isDuplicateFood(inv, foods));
+        if (!cancelled) setResults([...foods, ...fromInventory]);
       })();
     }, 200);
-    return () => clearTimeout(handle);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
   }, [query, searchFoods, inventoryItems, pickerSlot]);
 
   const suggestions = useMemo(

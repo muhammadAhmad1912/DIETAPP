@@ -17,7 +17,7 @@ export function DailyHistoryScreen() {
   const { colors } = useTheme();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { goals, setSelectedDate } = useAppData();
+  const { goals } = useAppData();
   const [rows, setRows] = useState<DailyTotals[]>([]);
 
   useEffect(() => {
@@ -45,7 +45,6 @@ export function DailyHistoryScreen() {
           <Pressable
             key={day.date}
             onPress={() => {
-              setSelectedDate(day.date);
               navigation.navigate('DayDetail', { date: day.date });
             }}
           >

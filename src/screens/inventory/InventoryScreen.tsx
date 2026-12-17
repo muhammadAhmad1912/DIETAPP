@@ -15,6 +15,7 @@ import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { Icon, Icons } from '@/components/ui/Icon';
 import { InventoryAddSheet } from '@/components/ui/InventoryAddSheet';
@@ -24,34 +25,13 @@ import { useInventory } from '@/contexts/InventoryContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Radius, Spacing } from '@/theme/tokens';
 import type { InventoryItem } from '@/types/database';
-import type { Food } from '@/types/models';
 import type { MainTabParamList, RootStackParamList } from '@/types/navigation';
+import { inventoryToFood } from '@/utils/foodHelpers';
 
 type InventoryNav = CompositeNavigationProp<
   BottomTabNavigationProp<MainTabParamList, 'Inventory'>,
   NativeStackNavigationProp<RootStackParamList>
 >;
-
-function itemToFood(item: InventoryItem): Food {
-  const now = new Date().toISOString();
-  return {
-    id: `inv-${item.id}`,
-    name: item.name,
-    brand: item.brand,
-    barcode: item.barcode,
-    serving_size_g: item.serving_size_g ?? 100,
-    calories: item.calories ?? 0,
-    protein_g: item.protein_g ?? 0,
-    carbs_g: item.carbs_g ?? 0,
-    fat_g: item.fat_g ?? 0,
-    fiber_g: null,
-    source: 'custom',
-    is_favorite: false,
-    last_used_at: null,
-    created_at: now,
-    updated_at: now,
-  };
-}
 
 export function InventoryScreen() {
   const { colors } = useTheme();
@@ -171,20 +151,17 @@ export function InventoryScreen() {
           />
         }
         ListEmptyComponent={
-          <Card tint={colors.cardCalories} style={styles.empty}>
-            <Icon name={Icons.inventory} size={36} color={colors.primary} />
-            <AppText variant="bodyBold" style={{ marginTop: Spacing.sm }}>
-              {query.trim() ? 'No matches' : 'No inventory yet'}
-            </AppText>
-            <AppText muted style={{ textAlign: 'center', marginVertical: Spacing.sm }}>
-              {query.trim()
+          <EmptyState
+            icon={Icons.inventory}
+            title={query.trim() ? 'No matches' : 'No inventory yet'}
+            message={
+              query.trim()
                 ? 'Try a different search.'
-                : 'Add foods manually or scan a barcode. Items sync to your account.'}
-            </AppText>
-            {!query.trim() ? (
-              <Button title="Add food" onPress={openAdd} style={{ alignSelf: 'stretch' }} />
-            ) : null}
-          </Card>
+                : 'Add foods manually or scan a barcode. Items sync to your account.'
+            }
+            actionTitle={query.trim() ? undefined : 'Add food'}
+            onAction={query.trim() ? undefined : openAdd}
+          />
         }
         renderItem={({ item }) => (
           <Card tint={colors.cardCalories} style={styles.itemCard} elevated={false}>
@@ -216,7 +193,7 @@ export function InventoryScreen() {
                 onPress={(e) => {
                   e.stopPropagation?.();
                   void toggleFavoriteFood({
-                    ...itemToFood(item),
+                    ...inventoryToFood(item),
                     is_favorite: isFavoriteItem(item),
                   });
                 }}

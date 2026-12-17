@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react';
 import type { Food } from '@/types/models';
+import { servingStepG } from '@/utils/foodHelpers';
 import { scaleByGrams } from '@/utils/nutrition';
 
 export type MealDraftItem = {
@@ -92,7 +93,7 @@ export function MealDraftProvider({ children }: { children: React.ReactNode }) {
       prev
         .map((item) => {
           if (item.key !== key) return item;
-          const step = item.food.serving_size_g > 0 ? item.food.serving_size_g : 100;
+          const step = servingStepG(item.food.serving_size_g);
           const next = item.grams + delta * step;
           return { ...item, grams: next };
         })
@@ -105,7 +106,7 @@ export function MealDraftProvider({ children }: { children: React.ReactNode }) {
       prev
         .map((item) => {
           if (item.food.id !== foodId) return item;
-          const step = item.food.serving_size_g > 0 ? item.food.serving_size_g : 100;
+          const step = servingStepG(item.food.serving_size_g);
           const next = item.grams + delta * step;
           return { ...item, grams: next };
         })
@@ -117,7 +118,7 @@ export function MealDraftProvider({ children }: { children: React.ReactNode }) {
     (foodId: string) => {
       const item = items.find((i) => i.food.id === foodId);
       if (!item) return 0;
-      const step = item.food.serving_size_g > 0 ? item.food.serving_size_g : 100;
+      const step = servingStepG(item.food.serving_size_g);
       return Math.round((item.grams / step) * 10) / 10;
     },
     [items],

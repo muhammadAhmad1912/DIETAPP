@@ -8,6 +8,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
 import { Icon, Icons } from '@/components/ui/Icon';
+import { PressableScale } from '@/components/ui/PressableScale';
 import { useTheme } from '@/contexts/ThemeContext';
 import { MEAL_TYPES } from '@/constants/config';
 import { Radius, Spacing } from '@/theme/tokens';
@@ -63,30 +64,25 @@ export function MealTypeSheet({
           </AppText>
 
           {MEAL_TYPES.map((meal) => (
-            <Pressable
+            <PressableScale
               key={meal.value}
               onPress={() => onSelectMeal(meal.value)}
-              style={({ pressed }) => [
-                styles.row,
-                {
-                  backgroundColor: pressed ? colors.primaryMuted : colors.surfaceMuted,
-                },
-              ]}
+              style={[styles.row, { backgroundColor: colors.surfaceMuted }]}
             >
               <View style={[styles.iconWrap, { backgroundColor: colors.primaryMuted }]}>
                 <Icon name={mealIcons[meal.value]} size={22} color={colors.primary} />
               </View>
               <AppText variant="bodyBold">{meal.label}</AppText>
-            </Pressable>
+            </PressableScale>
           ))}
 
           {onScanBarcode ? (
-            <Pressable
+            <PressableScale
               onPress={onScanBarcode}
-              style={({ pressed }) => [
+              style={[
                 styles.row,
                 {
-                  backgroundColor: pressed ? colors.primaryMuted : colors.cardCalories,
+                  backgroundColor: colors.cardCalories,
                   marginTop: Spacing.sm,
                 },
               ]}
@@ -95,7 +91,7 @@ export function MealTypeSheet({
                 <Icon name={Icons.scan} size={22} color={colors.primary} />
               </View>
               <AppText variant="bodyBold">Scan barcode</AppText>
-            </Pressable>
+            </PressableScale>
           ) : null}
         </Pressable>
       </Pressable>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import {
   NavigationContainer,
   DarkTheme,
@@ -23,6 +23,7 @@ import { FavoritesScreen } from '@/screens/foods/FavoritesScreen';
 import { CanIEatThisScreen } from '@/screens/foods/CanIEatThisScreen';
 import { MealPlannerScreen } from '@/screens/meals/MealPlannerScreen';
 import { GroceryListScreen } from '@/screens/meals/GroceryListScreen';
+import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -43,9 +44,10 @@ export function RootNavigator() {
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: colors.background,
+          paddingHorizontal: 40,
         }}
       >
-        <ActivityIndicator color={colors.primary} size="large" />
+        <LoadingBlock label="Getting things ready…" />
       </View>
     );
   }
@@ -75,6 +77,9 @@ export function RootNavigator() {
           headerShadowVisible: false,
           contentStyle: { backgroundColor: colors.background },
           animation: 'slide_from_right',
+          animationDuration: 280,
+          gestureEnabled: true,
+          fullScreenGestureEnabled: true,
         }}
       >
         {!user ? (
@@ -109,57 +114,64 @@ export function RootNavigator() {
             <Stack.Screen
               name="AddMeal"
               component={AddMealScreen}
-              options={{ title: 'Add meal' }}
+              options={{ title: 'Add meal', animation: 'fade_from_bottom' }}
             />
             <Stack.Screen
               name="FoodSearch"
               component={FoodSearchScreen}
-              options={{ title: 'Search foods' }}
+              options={{ title: 'Search foods', animation: 'fade_from_bottom' }}
             />
             <Stack.Screen
               name="BarcodeScanner"
               component={BarcodeScannerScreen}
-              options={{ title: 'Scan barcode', headerShown: false }}
+              options={{
+                title: 'Scan barcode',
+                headerShown: false,
+                animation: 'fade_from_bottom',
+              }}
             />
             <Stack.Screen
               name="MealDetail"
               component={MealDetailScreen}
-              options={{ title: 'Meal' }}
+              options={{ title: 'Meal', animation: 'slide_from_right' }}
             />
             <Stack.Screen
               name="DayDetail"
               component={DayDetailScreen}
-              options={{ title: 'Day' }}
+              options={{ title: 'Day', animation: 'slide_from_right' }}
             />
             <Stack.Screen
               name="QuickAdd"
               component={QuickAddScreen}
-              options={{ headerShown: false }}
+              options={{ headerShown: false, animation: 'fade' }}
             />
             <Stack.Screen
               name="Settings"
               component={SettingsScreen}
-              options={{ title: 'Settings' }}
+              options={{ title: 'Settings', animation: 'slide_from_right' }}
             />
             <Stack.Screen
               name="Favorites"
               component={FavoritesScreen}
-              options={{ title: 'Favorites' }}
+              options={{ title: 'Favorites', animation: 'fade_from_bottom' }}
             />
             <Stack.Screen
               name="CanIEatThis"
               component={CanIEatThisScreen}
-              options={{ title: 'Can I eat this?' }}
+              options={{
+                title: 'Can I eat this?',
+                animation: 'fade_from_bottom',
+              }}
             />
             <Stack.Screen
               name="MealPlanner"
               component={MealPlannerScreen}
-              options={{ title: 'Meal planner' }}
+              options={{ title: 'Meal planner', animation: 'fade_from_bottom' }}
             />
             <Stack.Screen
               name="GroceryList"
               component={GroceryListScreen}
-              options={{ title: 'Grocery list' }}
+              options={{ title: 'Grocery list', animation: 'fade_from_bottom' }}
             />
           </>
         )}

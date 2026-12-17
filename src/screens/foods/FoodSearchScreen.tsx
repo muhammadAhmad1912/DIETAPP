@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type HostInstance } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen } from '@/components/ui/Screen';
@@ -7,6 +7,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { FoodListItem } from '@/components/foods/FoodListItem';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useInventory } from '@/contexts/InventoryContext';
@@ -18,37 +19,11 @@ import { Spacing } from '@/theme/tokens';
 import type { Food, FoodSuggestion, MealType } from '@/types/models';
 import type { RootStackParamList } from '@/types/navigation';
 import { filterSuggestions, suggestionDetail } from '@/utils/foodSuggestions';
-
-function inventoryToFood(item: {
-  id: string;
-  name: string;
-  brand: string | null;
-  barcode: string | null;
-  calories: number | null;
-  protein_g: number | null;
-  carbs_g: number | null;
-  fat_g: number | null;
-  serving_size_g: number | null;
-}): Food {
-  const now = new Date().toISOString();
-  return {
-    id: `inv-${item.id}`,
-    name: item.name,
-    brand: item.brand,
-    barcode: item.barcode,
-    serving_size_g: item.serving_size_g ?? 100,
-    calories: item.calories ?? 0,
-    protein_g: item.protein_g ?? 0,
-    carbs_g: item.carbs_g ?? 0,
-    fat_g: item.fat_g ?? 0,
-    fiber_g: null,
-    source: 'custom',
-    is_favorite: false,
-    last_used_at: null,
-    created_at: now,
-    updated_at: now,
-  };
-}
+import {
+  inventoryToFood,
+  isDuplicateFood,
+  withFavoriteFlag as flagFavorite,
+} from '@/utils/foodHelpers';
 
 export function FoodSearchScreen() {
   const { colors } = useTheme();
@@ -68,7 +43,7 @@ export function FoodSearchScreen() {
   const [searchActive, setSearchActive] = useState(favoritesMode);
   const [results, setResults] = useState<Food[]>([]);
   const [suggestions, setSuggestions] = useState<FoodSuggestion[]>([]);
-  const cartRef = useRef<View>(null);
+  const cartRef = useRef<HostInstance>(null);
 
   useEffect(() => {
     if (favoritesMode) {
@@ -87,14 +62,16 @@ export function FoodSearchScreen() {
 
   useEffect(() => {
     if (!searchActive) return;
+    let cancelled = false;
     const handle = setTimeout(() => {
       void (async () => {
         if (!query.trim()) {
-          setResults([]);
+          if (!cancelled) setResults([]);
           return;
         }
         const q = query.trim().toLowerCase();
         const foods = await searchFoods(query);
+        if (cancelled) return;
         const fromInventory = inventoryItems
           .filter(
             (item) =>
@@ -102,30 +79,18 @@ export function FoodSearchScreen() {
               (item.brand?.toLowerCase().includes(q) ?? false) ||
               (item.barcode?.includes(q) ?? false),
           )
-          .map(inventoryToFood);
-        setResults([
-          ...foods,
-          ...fromInventory.filter(
-            (inv) => !foods.some((f) => f.name === inv.name),
-          ),
-        ]);
+          .map(inventoryToFood)
+          .filter((inv) => !isDuplicateFood(inv, foods));
+        if (!cancelled) setResults([...foods, ...fromInventory]);
       })();
     }, 200);
-    return () => clearTimeout(handle);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
   }, [query, searchFoods, inventoryItems, searchActive]);
 
-  const withFavoriteFlag = (food: Food): Food => {
-    if (food.is_favorite) return food;
-    const matched = favorites.some(
-      (f) =>
-        f.id === food.id ||
-        (food.barcode != null &&
-          food.barcode.length > 0 &&
-          f.barcode === food.barcode) ||
-        f.name.toLowerCase() === food.name.toLowerCase(),
-    );
-    return matched ? { ...food, is_favorite: true } : food;
-  };
+  const withFavoriteFlag = (food: Food) => flagFavorite(food, favorites);
 
   const onSelect = (food: Food, grams?: number) => {
     addFood(food, grams);
@@ -288,9 +253,12 @@ export function FoodSearchScreen() {
               (f) => !matchedSuggestions.some((s) => s.food.id === f.id),
             ).length === 0 ? (
               matchedSuggestions.length === 0 ? (
-                <Card style={styles.empty}>
-                  <AppText muted>No foods found.</AppText>
-                </Card>
+                <EmptyState
+                  compact
+                  icon={Icons.search}
+                  title="No foods found"
+                  message="Try another name, brand, or barcode."
+                />
               ) : null
             ) : (
               results
@@ -329,11 +297,12 @@ export function FoodSearchScreen() {
                   <AppText variant="subtitle">Favorites</AppText>
                 </View>
                 {sections.favorites.length === 0 ? (
-                  <Card tint={colors.cardCalories} style={styles.empty}>
-                    <AppText muted style={{ textAlign: 'center' }}>
-                      No favorites yet. Tap the star on any food to save it.
-                    </AppText>
-                  </Card>
+                  <EmptyState
+                    compact
+                    icon={Icons.starOutline}
+                    title="No favorites yet"
+                    message="Tap the star on any food to save it."
+                  />
                 ) : (
                   sections.favorites.map(renderFood)
                 )}
@@ -365,11 +334,12 @@ export function FoodSearchScreen() {
             {favoritesMode &&
             sections.recent.length === 0 &&
             sections.inventory.length === 0 ? (
-              <Card tint={colors.cardCalories} style={styles.empty}>
-                <AppText muted style={{ textAlign: 'center' }}>
-                  Type a food name above to find and favorite it.
-                </AppText>
-              </Card>
+              <EmptyState
+                compact
+                icon={Icons.search}
+                title="Search to favorite"
+                message="Type a food name above to find and save it."
+              />
             ) : null}
           </>
         )

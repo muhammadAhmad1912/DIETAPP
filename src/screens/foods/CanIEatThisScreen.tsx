@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   StyleSheet,
@@ -13,6 +12,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { Icon, Icons } from '@/components/ui/Icon';
 import { FoodListItem } from '@/components/foods/FoodListItem';
 import { MealTypeSheet } from '@/components/ui/MealTypeSheet';
@@ -26,45 +26,15 @@ import { localRepo } from '@/services/local/repository';
 import { Radius, Spacing } from '@/theme/tokens';
 import type { Food, MealType } from '@/types/models';
 import type { RootStackParamList } from '@/types/navigation';
+import { inventoryToFood, isDuplicateFood } from '@/utils/foodHelpers';
 import { scaleByGrams } from '@/utils/nutrition';
-
-function inventoryToFood(item: {
-  id: string;
-  name: string;
-  brand: string | null;
-  barcode: string | null;
-  calories: number | null;
-  protein_g: number | null;
-  carbs_g: number | null;
-  fat_g: number | null;
-  serving_size_g: number | null;
-}): Food {
-  const now = new Date().toISOString();
-  return {
-    id: `inv-${item.id}`,
-    name: item.name,
-    brand: item.brand,
-    barcode: item.barcode,
-    serving_size_g: item.serving_size_g ?? 100,
-    calories: item.calories ?? 0,
-    protein_g: item.protein_g ?? 0,
-    carbs_g: item.carbs_g ?? 0,
-    fat_g: item.fat_g ?? 0,
-    fiber_g: null,
-    source: 'custom',
-    is_favorite: false,
-    last_used_at: null,
-    created_at: now,
-    updated_at: now,
-  };
-}
 
 export function CanIEatThisScreen() {
   const { colors } = useTheme();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'CanIEatThis'>>();
-  const { today, goals, favorites, recentFoods, searchFoods, addMeal, refresh } =
+  const { today, goals, favorites, recentFoods, searchFoods, addMeal } =
     useAppData();
   const { items: inventoryItems } = useInventory();
 
@@ -103,14 +73,16 @@ export function CanIEatThisScreen() {
 
   useEffect(() => {
     if (!searchActive || selected) return;
+    let cancelled = false;
     const handle = setTimeout(() => {
       void (async () => {
         const q = query.trim().toLowerCase();
         if (!q) {
-          setResults([]);
+          if (!cancelled) setResults([]);
           return;
         }
         const foods = await searchFoods(query);
+        if (cancelled) return;
         const fromInventory = inventoryItems
           .filter(
             (item) =>
@@ -118,16 +90,15 @@ export function CanIEatThisScreen() {
               (item.brand?.toLowerCase().includes(q) ?? false) ||
               (item.barcode?.includes(q) ?? false),
           )
-          .map(inventoryToFood);
-        setResults([
-          ...foods,
-          ...fromInventory.filter(
-            (inv) => !foods.some((f) => f.name === inv.name),
-          ),
-        ]);
+          .map(inventoryToFood)
+          .filter((inv) => !isDuplicateFood(inv, foods));
+        if (!cancelled) setResults([...foods, ...fromInventory]);
       })();
     }, 200);
-    return () => clearTimeout(handle);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
   }, [query, searchFoods, inventoryItems, searchActive, selected]);
 
   const suggestions = useMemo(
@@ -201,7 +172,6 @@ export function CanIEatThisScreen() {
           },
         ],
       });
-      await refresh();
       setShowSuccess(true);
     } catch (e) {
       Alert.alert('Could not log', e instanceof Error ? e.message : 'Try again');
@@ -213,7 +183,7 @@ export function CanIEatThisScreen() {
   if (!today || !goals) {
     return (
       <Screen>
-        <AppText>Loading…</AppText>
+        <LoadingBlock label="Loading…" />
       </Screen>
     );
   }
@@ -221,7 +191,7 @@ export function CanIEatThisScreen() {
   if (loadingFood) {
     return (
       <Screen>
-        <ActivityIndicator color={colors.primary} />
+        <LoadingBlock label="Checking food…" />
       </Screen>
     );
   }

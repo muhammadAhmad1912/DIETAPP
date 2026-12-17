@@ -5,7 +5,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon, Icons } from '@/components/ui/Icon';
 import { FoodListItem } from '@/components/foods/FoodListItem';
 import { useAppData } from '@/contexts/AppDataContext';
@@ -55,16 +55,13 @@ export function FavoritesScreen() {
       />
 
       {sorted.length === 0 ? (
-        <Card tint={colors.cardCalories} style={styles.empty}>
-          <Icon name={Icons.starOutline} size={36} color={colors.primary} />
-          <AppText variant="bodyBold" style={{ marginTop: Spacing.sm }}>
-            No favorites yet
-          </AppText>
-          <AppText muted style={{ textAlign: 'center', marginVertical: Spacing.sm }}>
-            Browse foods and tap the star to save them here. Nothing is added to
-            a meal from this screen.
-          </AppText>
-        </Card>
+        <EmptyState
+          icon={Icons.starOutline}
+          title="No favorites yet"
+          message="Browse foods and tap the star to save them here for quick access."
+          actionTitle="Browse foods"
+          onAction={browseFavorites}
+        />
       ) : (
         <>
           <AppText muted style={{ marginBottom: Spacing.sm }}>
@@ -97,9 +94,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
     borderRadius: 999,
-  },
-  empty: {
-    alignItems: 'center',
-    paddingVertical: Spacing.xl,
   },
 });

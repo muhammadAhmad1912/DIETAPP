@@ -1,13 +1,18 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import {
+  useFocusEffect,
+  useNavigation,
+  type CompositeNavigationProp,
+} from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { CompositeNavigationProp } from '@react-navigation/native';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { ProgressRing } from '@/components/ui/ProgressRing';
 import { MacroBar } from '@/components/ui/MacroBar';
 import { Icon, Icons } from '@/components/ui/Icon';
@@ -32,8 +37,23 @@ type DashboardNav = CompositeNavigationProp<
 export function DashboardScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation<DashboardNav>();
-  const { today, goals, profile, addWater, selectedDate, weightLogs } =
-    useAppData();
+  const {
+    today,
+    goals,
+    profile,
+    addWater,
+    selectedDate,
+    setSelectedDate,
+    weightLogs,
+  } = useAppData();
+
+  // History used to mutate selectedDate; keep Dashboard pinned to real today.
+  useFocusEffect(
+    useCallback(() => {
+      const todayKey = toDateKey();
+      if (selectedDate !== todayKey) setSelectedDate(todayKey);
+    }, [selectedDate, setSelectedDate]),
+  );
 
   const weightTrend = useMemo(
     () => analyzeWeightTrend(buildWeightSeries(weightLogs, 14)),
@@ -43,7 +63,7 @@ export function DashboardScreen() {
   if (!today || !goals || !profile) {
     return (
       <Screen>
-        <AppText>Loading…</AppText>
+        <LoadingBlock label="Loading today…" />
       </Screen>
     );
   }
@@ -198,20 +218,13 @@ export function DashboardScreen() {
       </View>
 
       {today.meals.length === 0 ? (
-        <Card tint={colors.cardCalories} style={styles.empty}>
-          <Icon name={Icons.meals} size={32} color={colors.primary} />
-          <AppText variant="bodyBold" style={{ marginTop: Spacing.sm }}>
-            No meals yet
-          </AppText>
-          <AppText muted style={{ textAlign: 'center', marginVertical: Spacing.sm }}>
-            Log your first meal to see calories and macros fill in.
-          </AppText>
-          <Button
-            title="Add meal"
-            onPress={() => navigation.navigate('AddMeal')}
-            style={{ alignSelf: 'stretch', marginTop: Spacing.sm }}
-          />
-        </Card>
+        <EmptyState
+          icon={Icons.meals}
+          title="No meals yet"
+          message="Log your first meal to see calories and macros fill in."
+          actionTitle="Add meal"
+          onAction={() => navigation.navigate('AddMeal')}
+        />
       ) : (
         today.meals.map((meal) => (
           <MealCard

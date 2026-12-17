@@ -9,7 +9,8 @@ import Svg, {
 } from 'react-native-svg';
 import { format, parseISO } from 'date-fns';
 import { useTheme } from '@/contexts/ThemeContext';
-import { AppText } from '@/components/ui/AppText';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Icons } from '@/components/ui/Icon';
 
 interface BarPoint {
   date: string;
@@ -31,8 +32,13 @@ export function BarChart({ data, height = 180, color, goal }: BarChartProps) {
 
   if (!data.length) {
     return (
-      <View style={{ height, justifyContent: 'center', alignItems: 'center' }}>
-        <AppText muted>No data yet</AppText>
+      <View style={{ minHeight: height, justifyContent: 'center' }}>
+        <EmptyState
+          compact
+          icon={Icons.calories}
+          title="No data yet"
+          message="Log meals to see your calorie trend here."
+        />
       </View>
     );
   }

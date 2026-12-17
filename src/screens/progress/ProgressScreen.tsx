@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   View,
@@ -11,6 +10,7 @@ import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { Icon, Icons } from '@/components/ui/Icon';
 import { BarChart } from '@/components/charts/BarChart';
 import { LineChart } from '@/components/charts/LineChart';
@@ -46,10 +46,6 @@ export function ProgressScreen() {
       setLoading(false);
     }
   }, [period, goals]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   useFocusEffect(
     useCallback(() => {
@@ -118,7 +114,7 @@ export function ProgressScreen() {
 
       {loading && !insights ? (
         <Card tint={colors.cardCalories} style={styles.card}>
-          <ActivityIndicator color={colors.primary} />
+          <LoadingBlock label="Loading insights…" />
         </Card>
       ) : null}
 

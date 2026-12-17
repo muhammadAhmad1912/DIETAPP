@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View, type HostInstance } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen } from '@/components/ui/Screen';
@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/Card';
 import { Icon, Icons } from '@/components/ui/Icon';
 import { SuccessModal } from '@/components/ui/SuccessModal';
 import { MealTypeSheet } from '@/components/ui/MealTypeSheet';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { PlannedMealPrompt, type PlannedMealChoice } from '@/components/ui/PlannedMealPrompt';
 import { FoodListItem } from '@/components/foods/FoodListItem';
 import { useAppData } from '@/contexts/AppDataContext';
@@ -22,40 +23,15 @@ import { Radius, Spacing } from '@/theme/tokens';
 import type { Food, FoodSuggestion, MealType, PlannedFoodItem } from '@/types/models';
 import type { RootStackParamList } from '@/types/navigation';
 import { filterSuggestions, suggestionDetail } from '@/utils/foodSuggestions';
+import {
+  inventoryToFood,
+  isDuplicateFood,
+  servingStepG,
+  withFavoriteFlag as flagFavorite,
+} from '@/utils/foodHelpers';
 import { plannedItemToDraftEntry } from '@/utils/plannedMeal';
 import { scaleByGrams } from '@/utils/nutrition';
 import { toDateKey } from '@/utils/dates';
-
-function inventoryToFood(item: {
-  id: string;
-  name: string;
-  brand: string | null;
-  barcode: string | null;
-  calories: number | null;
-  protein_g: number | null;
-  carbs_g: number | null;
-  fat_g: number | null;
-  serving_size_g: number | null;
-}): Food {
-  const now = new Date().toISOString();
-  return {
-    id: `inv-${item.id}`,
-    name: item.name,
-    brand: item.brand,
-    barcode: item.barcode,
-    serving_size_g: item.serving_size_g ?? 100,
-    calories: item.calories ?? 0,
-    protein_g: item.protein_g ?? 0,
-    carbs_g: item.carbs_g ?? 0,
-    fat_g: item.fat_g ?? 0,
-    fiber_g: null,
-    source: 'custom',
-    is_favorite: false,
-    last_used_at: null,
-    created_at: now,
-    updated_at: now,
-  };
-}
 
 export function AddMealScreen() {
   const { colors } = useTheme();
@@ -83,7 +59,7 @@ export function AddMealScreen() {
     totals,
   } = useMealDraft();
 
-  const cartRef = useRef<View>(null);
+  const cartRef = useRef<HostInstance>(null);
   const planDate = route.params?.date ?? toDateKey();
 
   const [mealType, setMealType] = useState<MealType>(
@@ -149,14 +125,16 @@ export function AddMealScreen() {
 
   React.useEffect(() => {
     if (!searchActive) return;
+    let cancelled = false;
     const handle = setTimeout(() => {
       void (async () => {
         const q = query.trim().toLowerCase();
         if (!q) {
-          setSearchResults([]);
+          if (!cancelled) setSearchResults([]);
           return;
         }
         const foods = await searchFoods(query);
+        if (cancelled) return;
         const fromInventory = inventoryItems
           .filter(
             (item) =>
@@ -164,21 +142,15 @@ export function AddMealScreen() {
               (item.brand?.toLowerCase().includes(q) ?? false) ||
               (item.barcode?.includes(q) ?? false),
           )
-          .map(inventoryToFood);
-        setSearchResults([
-          ...foods,
-          ...fromInventory.filter(
-            (inv) =>
-              !foods.some(
-                (f) =>
-                  (f.barcode && inv.barcode && f.barcode === inv.barcode) ||
-                  f.name === inv.name,
-              ),
-          ),
-        ]);
+          .map(inventoryToFood)
+          .filter((inv) => !isDuplicateFood(inv, foods));
+        if (!cancelled) setSearchResults([...foods, ...fromInventory]);
       })();
     }, 200);
-    return () => clearTimeout(handle);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
   }, [query, searchFoods, inventoryItems, searchActive]);
 
   const suggestedIds = useMemo(
@@ -207,18 +179,7 @@ export function AddMealScreen() {
     };
   }, [favorites, recentFoods, inventoryItems, suggestedIds]);
 
-  const withFavoriteFlag = (food: Food): Food => {
-    if (food.is_favorite) return food;
-    const matched = favorites.some(
-      (f) =>
-        f.id === food.id ||
-        (food.barcode != null &&
-          food.barcode.length > 0 &&
-          f.barcode === food.barcode) ||
-        f.name.toLowerCase() === food.name.toLowerCase(),
-    );
-    return matched ? { ...food, is_favorite: true } : food;
-  };
+  const withFavoriteFlag = (food: Food) => flagFavorite(food, favorites);
 
   const mealLabel =
     MEAL_TYPES.find((m) => m.value === mealType)?.label ?? 'Meal';
@@ -315,7 +276,9 @@ export function AddMealScreen() {
             {items.map((row) => {
               const n = scaleByGrams(row.food, row.grams);
               const servings =
-                Math.round((row.grams / row.food.serving_size_g) * 10) / 10;
+                Math.round(
+                  (row.grams / servingStepG(row.food.serving_size_g)) * 10,
+                ) / 10;
               return (
                 <View
                   key={row.key}
@@ -359,16 +322,12 @@ export function AddMealScreen() {
             </View>
           </Card>
         ) : (
-          <Card
-            tint={colors.cardCalories}
-            style={[styles.emptySearch, { marginTop: Spacing.md }]}
-          >
-            <Icon name={Icons.meals} size={28} color={colors.primary} />
-            <AppText variant="bodyBold">Your meal is empty</AppText>
-            <AppText muted style={{ textAlign: 'center' }}>
-              Search or scan foods, then use + / − to set servings.
-            </AppText>
-          </Card>
+          <EmptyState
+            icon={Icons.meals}
+            title="Your meal is empty"
+            message="Search or scan foods, then use + / − to set servings."
+            style={{ marginTop: Spacing.md }}
+          />
         )}
       </View>
 
@@ -484,11 +443,12 @@ export function AddMealScreen() {
                 <AppText variant="subtitle">Favorites</AppText>
               </View>
               {quickPicks.favorites.length === 0 ? (
-                <Card tint={colors.cardCalories} style={styles.emptySearch}>
-                  <AppText muted style={{ textAlign: 'center' }}>
-                    No favorites yet. Tap the star on any food to save it here.
-                  </AppText>
-                </Card>
+                <EmptyState
+                  compact
+                  icon={Icons.starOutline}
+                  title="No favorites yet"
+                  message="Tap the star on any food to save it here."
+                />
               ) : (
                 quickPicks.favorites.map((food) => (
                   <FoodListItem
@@ -565,6 +525,7 @@ export function AddMealScreen() {
         title="Save meal"
         onPress={save}
         loading={saving}
+        disabled={items.length === 0}
         style={{ marginTop: Spacing.lg, marginBottom: Spacing.xl }}
       />
 

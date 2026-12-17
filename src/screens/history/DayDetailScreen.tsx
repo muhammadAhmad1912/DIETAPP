@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { MealCard } from '@/components/meals/MealCard';
 import { MacroBar } from '@/components/ui/MacroBar';
+import { Icons } from '@/components/ui/Icon';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { localRepo } from '@/services/local/repository';
@@ -14,6 +18,8 @@ import { friendlyDateLabel } from '@/utils/dates';
 
 export function DayDetailScreen() {
   const { colors } = useTheme();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'DayDetail'>>();
   const { goals } = useAppData();
   const [day, setDay] = useState<DailyTotals | null>(null);
@@ -25,7 +31,7 @@ export function DayDetailScreen() {
   if (!day || !goals) {
     return (
       <Screen>
-        <AppText>Loading…</AppText>
+        <LoadingBlock label="Loading day…" />
       </Screen>
     );
   }
@@ -61,9 +67,22 @@ export function DayDetailScreen() {
         Meals
       </AppText>
       {day.meals.length === 0 ? (
-        <AppText muted>No meals logged.</AppText>
+        <EmptyState
+          icon={Icons.meals}
+          title="No meals logged"
+          message="Nothing was logged on this day."
+          style={{ marginTop: Spacing.sm }}
+        />
       ) : (
-        day.meals.map((meal) => <MealCard key={meal.id} meal={meal} />)
+        day.meals.map((meal) => (
+          <MealCard
+            key={meal.id}
+            meal={meal}
+            onPress={() =>
+              navigation.navigate('MealDetail', { mealId: meal.id })
+            }
+          />
+        ))
       )}
     </Screen>
   );

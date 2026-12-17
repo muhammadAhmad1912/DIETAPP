@@ -3,6 +3,7 @@ import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
 import { Icon, Icons, type AppIconName } from '@/components/ui/Icon';
+import { PressableScale } from '@/components/ui/PressableScale';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Radius, Spacing } from '@/theme/tokens';
 
@@ -53,19 +54,18 @@ export function MoreShortcutsSheet({
           </AppText>
 
           {shortcuts.map((item) => (
-            <Pressable
+            <PressableScale
               key={item.key}
               onPress={() => {
                 onClose();
                 // Let the sheet close animation start before navigating
                 requestAnimationFrame(() => item.onPress());
               }}
-              style={({ pressed }) => [
+              style={[
                 styles.row,
                 {
-                  backgroundColor: pressed
-                    ? colors.primaryMuted
-                    : item.key === 'settings'
+                  backgroundColor:
+                    item.key === 'settings'
                       ? colors.cardCalories
                       : colors.surfaceMuted,
                 },
@@ -91,7 +91,7 @@ export function MoreShortcutsSheet({
                 ) : null}
               </View>
               <Icon name={Icons.chevron} size={16} color={colors.tabInactive} />
-            </Pressable>
+            </PressableScale>
           ))}
         </Pressable>
       </Pressable>

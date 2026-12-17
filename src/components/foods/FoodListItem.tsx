@@ -4,7 +4,7 @@ import {
   Pressable,
   StyleSheet,
   View,
-  type View as RNView,
+  type HostInstance,
 } from 'react-native';
 import Animated, {
   Easing,
@@ -28,7 +28,7 @@ interface FoodListItemProps {
   onAdjust?: (delta: number) => void;
   onToggleFavorite?: () => void;
   /** Destination for the fly-to-cart animation. */
-  cartRef?: RefObject<RNView | null>;
+  cartRef?: RefObject<HostInstance | null>;
   rightLabel?: string;
   /** Optional muted line under the name (overrides default brand/kcal/serving). */
   detail?: string;
@@ -50,7 +50,7 @@ export function FoodListItem({
   onPress,
 }: FoodListItemProps) {
   const { colors } = useTheme();
-  const rowRef = useRef<View>(null);
+  const rowRef = useRef<HostInstance>(null);
   const [flying, setFlying] = useState(false);
   const [flyLabel, setFlyLabel] = useState(food.name);
   const glow = useSharedValue(0);

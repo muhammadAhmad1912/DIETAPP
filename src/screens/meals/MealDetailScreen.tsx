@@ -4,6 +4,7 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { localRepo } from '@/services/local/repository';
@@ -27,7 +28,7 @@ export function MealDetailScreen() {
   if (!meal) {
     return (
       <Screen>
-        <AppText>Loading…</AppText>
+        <LoadingBlock label="Loading meal…" />
       </Screen>
     );
   }

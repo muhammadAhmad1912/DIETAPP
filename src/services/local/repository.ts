@@ -427,7 +427,8 @@ export const localRepo = {
     const profile = await this.getProfile();
     if (!profile) return;
     const latest = logs[0];
-    if (latest) {
+    // Keep profile in sync; if no logs remain, leave the last known weight.
+    if (latest && latest.weight_kg !== profile.weight_kg) {
       await this.saveProfile({
         ...profile,
         weight_kg: latest.weight_kg,

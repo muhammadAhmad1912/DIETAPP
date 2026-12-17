@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -18,7 +17,9 @@ import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
+import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { Icon, Icons } from '@/components/ui/Icon';
 import { useTheme } from '@/contexts/ThemeContext';
 import {
@@ -118,7 +119,6 @@ export function GroceryListScreen() {
       const next = prev.map((row) =>
         row.key === key ? { ...row, name } : row,
       );
-      // Drop extra blank rows, then keep exactly one empty row at the end
       while (
         next.length > 1 &&
         !next[next.length - 1].name.trim() &&
@@ -169,8 +169,10 @@ export function GroceryListScreen() {
       ? `${format(parseISO(list.range_start), 'MMM d')} – ${format(parseISO(list.range_end), 'MMM d')}`
       : null;
 
-  const listHeader = (
-    <View>
+  const hasItems = Boolean(list && list.items.length > 0);
+
+  return (
+    <Screen>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
           <AppText variant="title">Grocery list</AppText>
@@ -185,7 +187,7 @@ export function GroceryListScreen() {
         </View>
       </View>
 
-      {list && list.items.length > 0 ? (
+      {hasItems ? (
         <Card tint={colors.cardCalories} style={styles.progressCard}>
           <AppText variant="bodyBold" style={{ color: colors.primary }}>
             {progress.checked}/{progress.total} checked
@@ -268,99 +270,86 @@ export function GroceryListScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator color={colors.primary} />
-        </View>
-      ) : !list || list.items.length === 0 ? (
-        <Card tint={colors.cardCalories} style={styles.empty}>
-          <Icon name={Icons.grocery} size={32} color={colors.primary} />
-          <AppText variant="bodyBold">No groceries yet</AppText>
-          <AppText muted style={{ textAlign: 'center' }}>
-            Generate from your meal planner, or tap Add your own items to start
-            a list.
-          </AppText>
-          <Button
-            title="Open meal planner"
-            variant="secondary"
-            onPress={() => navigation.navigate('MealPlanner')}
-            style={{ marginTop: Spacing.sm, alignSelf: 'stretch' }}
-          />
-        </Card>
+        <LoadingBlock label="Loading list…" />
+      ) : !hasItems ? (
+        <EmptyState
+          icon={Icons.grocery}
+          title="No groceries yet"
+          message="Generate from your meal planner, or tap Add your own items to start a list."
+          actionTitle="Open meal planner"
+          onAction={() => navigation.navigate('MealPlanner')}
+        />
       ) : (
-        <View style={styles.listHead}>
-          <AppText variant="subtitle">{progress.remaining} to buy</AppText>
-          {progress.checked > 0 ? (
-            <Pressable onPress={() => void onClearChecked()} hitSlop={8}>
-              <AppText style={{ color: colors.primary, fontWeight: '700' }}>
-                Uncheck all
-              </AppText>
-            </Pressable>
-          ) : null}
-        </View>
-      )}
-    </View>
-  );
-
-  return (
-    <Screen>
-      <FlatList
-        data={loading || !list || list.items.length === 0 ? [] : sortedItems}
-        keyExtractor={(item) => item.id}
-        ListHeaderComponent={listHeader}
-        contentContainerStyle={{ paddingBottom: Spacing.xxl }}
-        keyboardShouldPersistTaps="handled"
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => void onToggle(item)}
-            style={[
-              styles.row,
-              {
-                backgroundColor: item.checked
-                  ? colors.surfaceMuted
-                  : colors.surface,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Icon
-              name={item.checked ? Icons.check : Icons.checkOutline}
-              size={26}
-              color={item.checked ? colors.primary : colors.textSecondary}
-            />
-            <View style={{ flex: 1 }}>
-              <AppText
-                variant="bodyBold"
-                numberOfLines={1}
-                style={
-                  item.checked
-                    ? {
-                        textDecorationLine: 'line-through',
-                        color: colors.textSecondary,
-                      }
-                    : undefined
-                }
-              >
-                {item.name}
-              </AppText>
-              <AppText muted variant="caption">
-                {formatGroceryAmount(item)}
-                {!item.manual && item.source_count > 1
-                  ? ` · combined from ${item.source_count} meals`
-                  : ''}
-              </AppText>
-            </View>
-            {item.manual ? (
-              <Pressable
-                onPress={() => void onRemove(item)}
-                hitSlop={10}
-                accessibilityLabel="Remove item"
-              >
-                <Icon name={Icons.close} size={18} color={colors.danger} />
+        <>
+          <View style={styles.listHead}>
+            <AppText variant="subtitle">{progress.remaining} to buy</AppText>
+            {progress.checked > 0 ? (
+              <Pressable onPress={() => void onClearChecked()} hitSlop={8}>
+                <AppText style={{ color: colors.primary, fontWeight: '700' }}>
+                  Uncheck all
+                </AppText>
               </Pressable>
             ) : null}
-          </Pressable>
-        )}
-      />
+          </View>
+          <FlatList
+            data={sortedItems}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={{ paddingBottom: Spacing.xxl }}
+            keyboardShouldPersistTaps="handled"
+            renderItem={({ item }) => (
+              <Pressable
+                onPress={() => void onToggle(item)}
+                style={[
+                  styles.row,
+                  {
+                    backgroundColor: item.checked
+                      ? colors.surfaceMuted
+                      : colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Icon
+                  name={item.checked ? Icons.check : Icons.checkOutline}
+                  size={26}
+                  color={item.checked ? colors.primary : colors.textSecondary}
+                />
+                <View style={{ flex: 1 }}>
+                  <AppText
+                    variant="bodyBold"
+                    numberOfLines={1}
+                    style={
+                      item.checked
+                        ? {
+                            textDecorationLine: 'line-through',
+                            color: colors.textSecondary,
+                          }
+                        : undefined
+                    }
+                  >
+                    {item.name}
+                  </AppText>
+                  <AppText muted variant="caption">
+                    {formatGroceryAmount(item)}
+                    {!item.manual && item.source_count > 1
+                      ? ` · combined from ${item.source_count} meals`
+                      : ''}
+                  </AppText>
+                </View>
+                {item.manual ? (
+                  <Pressable
+                    onPress={() => void onRemove(item)}
+                    hitSlop={10}
+                    accessibilityLabel="Remove item"
+                  >
+                    <Icon name={Icons.close} size={18} color={colors.danger} />
+                  </Pressable>
+                ) : null}
+              </Pressable>
+            )}
+          />
+        </>
+      )}
     </Screen>
   );
 }
@@ -406,16 +395,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: Spacing.sm,
     marginBottom: Spacing.md,
-  },
-  centered: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: Spacing.xl,
-  },
-  empty: {
-    alignItems: 'center',
-    gap: Spacing.sm,
-    paddingVertical: Spacing.xl,
   },
   listHead: {
     flexDirection: 'row',
