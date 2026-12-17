@@ -74,10 +74,18 @@ export function ProgressScreen() {
 
   return (
     <Screen scroll>
-      <AppText variant="title">Progress</AppText>
-      <AppText muted style={{ marginBottom: Spacing.md }}>
-        Analytics from your meal history
-      </AppText>
+      <View style={styles.titleRow}>
+        <AppText variant="titleL">Trends</AppText>
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={12}
+          onPress={() => navigation.navigate('History')}
+        >
+          <AppText variant="labelM" color={colors.primary}>
+            Daily log
+          </AppText>
+        </Pressable>
+      </View>
 
       <View style={styles.periodRow}>
         {(['week', 'month'] as const).map((p) => {
@@ -324,6 +332,12 @@ function AvgTile({
 }
 
 const styles = StyleSheet.create({
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
+  },
   periodRow: {
     flexDirection: 'row',
     gap: Spacing.sm,

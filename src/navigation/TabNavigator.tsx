@@ -5,8 +5,8 @@ import { DailyHistoryScreen } from '@/screens/history/DailyHistoryScreen';
 import { ProgressScreen } from '@/screens/progress/ProgressScreen';
 import { WeightTrackerScreen } from '@/screens/weight/WeightTrackerScreen';
 import { InventoryScreen } from '@/screens/inventory/InventoryScreen';
-import { MorePlaceholderScreen } from '@/screens/settings/MorePlaceholderScreen';
-import { FloatingTabBar } from '@/navigation/FloatingTabBar';
+import { YouScreen } from '@/screens/you/YouScreen';
+import { TabBar } from '@/navigation/TabBar';
 import type { MainTabParamList } from '@/types/navigation';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -14,14 +14,18 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 export function TabNavigator() {
   return (
     <Tab.Navigator
-      tabBar={(props) => <FloatingTabBar {...props} />}
+      tabBar={(props) => <TabBar {...props} />}
       screenOptions={{
         headerShown: false,
       }}
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} />
-      <Tab.Screen name="History" component={DailyHistoryScreen} />
       <Tab.Screen name="Progress" component={ProgressScreen} />
+      <Tab.Screen
+        name="History"
+        component={DailyHistoryScreen}
+        options={{ tabBarButton: () => null }}
+      />
       <Tab.Screen
         name="Weight"
         component={WeightTrackerScreen}
@@ -32,7 +36,7 @@ export function TabNavigator() {
         component={InventoryScreen}
         options={{ tabBarButton: () => null }}
       />
-      <Tab.Screen name="More" component={MorePlaceholderScreen} />
+      <Tab.Screen name="More" component={YouScreen} />
     </Tab.Navigator>
   );
 }

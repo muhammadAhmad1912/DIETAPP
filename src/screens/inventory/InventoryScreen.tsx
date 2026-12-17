@@ -4,6 +4,7 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
@@ -19,6 +20,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { Icon, Icons } from '@/components/ui/Icon';
 import { InventoryAddSheet } from '@/components/ui/InventoryAddSheet';
+import { PressableScale } from '@/components/ui/PressableScale';
+import { CircleHelp, ClipboardList, ShoppingBasket } from 'lucide-react-native';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useInventory } from '@/contexts/InventoryContext';
@@ -84,20 +87,37 @@ export function InventoryScreen() {
 
   return (
     <Screen padded={false}>
-      <View style={[styles.header, { paddingHorizontal: Spacing.md }]}>
+      <View style={[styles.header, { paddingHorizontal: Spacing.lg }]}>
         <View>
-          <AppText variant="title">Inventory</AppText>
-          <AppText muted variant="caption">
+          <AppText variant="titleL">Pantry</AppText>
+          <AppText faint variant="labelS">
             {items.length} food{items.length === 1 ? '' : 's'} · pull to sync
           </AppText>
         </View>
-        <View style={[styles.countPill, { backgroundColor: colors.primaryMuted }]}>
-          <Icon name={Icons.inventory} size={16} color={colors.primary} />
-          <AppText style={{ color: colors.primary, fontWeight: '800' }}>
-            {items.length}
-          </AppText>
-        </View>
       </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.shortcuts}
+        style={{ flexGrow: 0 }}
+      >
+        {[
+          { label: 'Grocery list', Icon: ShoppingBasket, tint: colors.carbs, onPress: () => navigation.navigate('GroceryList') },
+          { label: 'Meal planner', Icon: ClipboardList, tint: colors.primary, onPress: () => navigation.navigate('MealPlanner') },
+          { label: 'Can I eat this?', Icon: CircleHelp, tint: colors.fat, onPress: () => navigation.navigate('CanIEatThis') },
+        ].map((s) => (
+          <PressableScale
+            key={s.label}
+            accessibilityRole="button"
+            onPress={s.onPress}
+            style={[styles.shortcut, { backgroundColor: colors.surface }]}
+          >
+            <s.Icon size={16} color={s.tint} strokeWidth={2} />
+            <AppText variant="labelM">{s.label}</AppText>
+          </PressableScale>
+        ))}
+      </ScrollView>
 
       <View style={styles.searchRow}>
         <View style={{ flex: 1 }}>
@@ -263,6 +283,19 @@ export function InventoryScreen() {
 }
 
 const styles = StyleSheet.create({
+  shortcuts: {
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: Spacing.md,
+  },
+  shortcut: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    height: 40,
+    borderRadius: 999,
+  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

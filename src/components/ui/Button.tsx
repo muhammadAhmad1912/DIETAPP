@@ -19,13 +19,19 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '@/contexts/ThemeContext';
-import { Radius, Spacing } from '@/theme/tokens';
+import { Fonts, Motion, Radius, Spacing } from '@/theme/tokens';
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
+/**
+ * primary = ink · accent = lime (one hero action per screen) ·
+ * secondary = sunken · ghost = outline · danger = red.
+ */
+type Variant = 'primary' | 'accent' | 'secondary' | 'ghost' | 'danger';
+type Size = 'md' | 'lg';
 
 interface ButtonProps extends PressableProps {
   title: string;
   variant?: Variant;
+  size?: Size;
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
 }
@@ -35,6 +41,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 export function Button({
   title,
   variant = 'primary',
+  size = 'lg',
   loading,
   disabled,
   style,
@@ -43,30 +50,32 @@ export function Button({
   onPress,
   ...rest
 }: ButtonProps) {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const scale = useSharedValue(1);
   const progress = useSharedValue(0);
   const labelOpacity = useSharedValue(1);
   const buttonWidth = useSharedValue(200);
 
   const backgrounds: Record<Variant, string> = {
-    primary: colors.primary,
+    primary: colors.ink,
+    accent: colors.lime,
     secondary: colors.surfaceMuted,
     ghost: 'transparent',
     danger: colors.danger,
   };
 
   const texts: Record<Variant, string> = {
-    primary: colors.textInverse,
+    primary: colors.onInk,
+    accent: colors.onLime,
     secondary: colors.text,
-    ghost: colors.primary,
-    danger: colors.textInverse,
+    ghost: colors.text,
+    danger: '#FFFFFF',
   };
 
   const barColor =
     variant === 'primary' || variant === 'danger'
-      ? 'rgba(255,255,255,0.42)'
-      : `${colors.primary}66`;
+      ? 'rgba(255,255,255,0.3)'
+      : 'rgba(20,22,27,0.12)';
 
   useEffect(() => {
     if (loading) {
@@ -121,30 +130,31 @@ export function Button({
         onPress?.(e);
       }}
       onPressIn={(e) => {
-        scale.value = withSpring(0.96, { damping: 16, stiffness: 420 });
+        scale.value = withSpring(0.97, Motion.press);
         onPressIn?.(e);
       }}
       onPressOut={(e) => {
-        scale.value = withSpring(1, { damping: 14, stiffness: 320 });
+        scale.value = withSpring(1, Motion.release);
         onPressOut?.(e);
       }}
       style={[
         rootStyle,
         styles.base,
-        variant === 'primary' && styles.primaryShadow,
+        size === 'md' && styles.md,
         {
           backgroundColor: backgrounds[variant],
           borderColor: variant === 'ghost' ? colors.border : 'transparent',
           borderWidth: variant === 'ghost' ? 1.5 : 0,
-          opacity: disabled && !loading ? 0.5 : 1,
-          shadowColor: isDark ? '#000' : colors.primary,
+          opacity: disabled && !loading ? 0.4 : 1,
         },
         style,
       ]}
       {...rest}
     >
       <Animated.View style={labelStyle}>
-        <Text style={[styles.label, { color: texts[variant] }]}>{title}</Text>
+        <Text style={[styles.label, size === 'md' && styles.labelMd, { color: texts[variant] }]}>
+          {title}
+        </Text>
       </Animated.View>
 
       {loading ? (
@@ -159,7 +169,7 @@ export function Button({
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 52,
+    minHeight: 56,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
@@ -167,16 +177,16 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
   },
-  primaryShadow: {
-    shadowOpacity: 0.22,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 4,
+  md: {
+    minHeight: 44,
+    paddingHorizontal: Spacing.md + 2,
   },
   label: {
+    fontFamily: Fonts.semibold,
     fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+  },
+  labelMd: {
+    fontSize: 14,
   },
   loadBar: {
     position: 'absolute',

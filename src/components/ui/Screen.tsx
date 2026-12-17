@@ -74,9 +74,9 @@ const styles = StyleSheet.create({
   /** Avoid flex:1 inside ScrollView — it blocks scrolling when content is tall. */
   scrollInner: { flexGrow: 0 },
   padded: {
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
-    paddingBottom: 110,
+    paddingBottom: Spacing.xl,
   },
-  scroll: { paddingBottom: Spacing.xxl + 80, flexGrow: 1 },
+  scroll: { paddingBottom: Spacing.lg, flexGrow: 1 },
 });
