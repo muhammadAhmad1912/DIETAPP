@@ -96,9 +96,26 @@ export function NeonLineChart({
     let len = 0;
     for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
     const fc = forecast ? { x: width - PAD_X - 6, y: yOf(forecast.value) } : null;
-    const minI = points.findIndex((p) => p.value === min);
-    const maxI = points.findIndex((p) => p.value === max);
-    return { pts, line, area, last, len: len * 1.15, fc, plotH, min, max, minI, maxI };
+    // Min/max ticks label real weigh-ins only (the forecast can be lower/higher).
+    let minI = 0;
+    let maxI = 0;
+    points.forEach((p, i) => {
+      if (p.value < points[minI]!.value) minI = i;
+      if (p.value > points[maxI]!.value) maxI = i;
+    });
+    return {
+      pts,
+      line,
+      area,
+      last,
+      len: len * 1.15,
+      fc,
+      plotH,
+      min: points[minI]!.value,
+      max: points[maxI]!.value,
+      minI,
+      maxI,
+    };
   }, [width, points, forecast, height]);
 
   const lineProps = useAnimatedProps(() => ({
