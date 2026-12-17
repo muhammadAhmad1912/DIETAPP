@@ -1,10 +1,11 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChevronRight, PencilLine, ScanBarcode, type LucideIcon } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
-import { Icon, Icons } from '@/components/ui/Icon';
+import { Hairline } from '@/components/ui/Hairline';
 import { useTheme } from '@/contexts/ThemeContext';
-import { Radius, Spacing } from '@/theme/tokens';
+import { Gutter, Spacing } from '@/theme/tokens';
 
 interface InventoryAddSheetProps {
   visible: boolean;
@@ -13,82 +14,66 @@ interface InventoryAddSheetProps {
   onScanBarcode: () => void;
 }
 
-export function InventoryAddSheet({
-  visible,
-  onClose,
-  onAddManual,
-  onScanBarcode,
-}: InventoryAddSheetProps) {
+/** Bottom sheet: add to pantry by barcode (fast) or by hand. */
+export function InventoryAddSheet({ visible, onClose, onAddManual, onScanBarcode }: InventoryAddSheetProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
 
+  const options: Array<{ title: string; sub: string; icon: LucideIcon; tint: string; onPress: () => void }> = [
+    {
+      title: 'Scan a barcode',
+      sub: 'Nutrition fills in automatically',
+      icon: ScanBarcode,
+      tint: colors.water,
+      onPress: onScanBarcode,
+    },
+    {
+      title: 'Add by hand',
+      sub: 'Name, quantity and macros',
+      icon: PencilLine,
+      tint: colors.carbs,
+      onPress: onAddManual,
+    },
+  ];
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable
-        style={[styles.backdrop, { backgroundColor: colors.overlay }]}
-        onPress={onClose}
-      >
+      <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose}>
         <Pressable
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.surface,
+              backgroundColor: colors.background,
               paddingBottom: Math.max(insets.bottom, Spacing.md) + Spacing.sm,
             },
           ]}
           onPress={(e) => e.stopPropagation()}
         >
           <View style={[styles.handle, { backgroundColor: colors.border }]} />
-          <AppText variant="title" style={{ marginBottom: Spacing.xs }}>
-            Add to inventory
+          <AppText variant="titleL" style={{ marginBottom: Spacing.md }}>
+            Add to pantry
           </AppText>
-          <AppText muted style={{ marginBottom: Spacing.md }}>
-            Add food manually or scan a barcode
-          </AppText>
-
-          <Pressable
-            onPress={onAddManual}
-            style={({ pressed }) => [
-              styles.row,
-              {
-                backgroundColor: pressed
-                  ? colors.primaryMuted
-                  : colors.cardCalories,
-              },
-            ]}
-          >
-            <View style={[styles.iconWrap, { backgroundColor: colors.surface }]}>
-              <Icon name={Icons.add} size={22} color={colors.primary} />
+          {options.map((o, i) => (
+            <View key={o.title}>
+              {i > 0 ? <Hairline style={{ marginLeft: 62 }} /> : null}
+              <Pressable
+                onPress={o.onPress}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}
+              >
+                <View style={[styles.iconWrap, { backgroundColor: `${o.tint}24` }]}>
+                  <o.icon size={21} color={o.tint} strokeWidth={2} />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <AppText variant="bodyL">{o.title}</AppText>
+                  <AppText variant="labelS" faint>
+                    {o.sub}
+                  </AppText>
+                </View>
+                <ChevronRight size={18} color={colors.textTertiary} />
+              </Pressable>
             </View>
-            <View style={{ flex: 1 }}>
-              <AppText variant="bodyBold">Add food manually</AppText>
-              <AppText muted variant="caption">
-                Name, macros, quantity
-              </AppText>
-            </View>
-          </Pressable>
-
-          <Pressable
-            onPress={onScanBarcode}
-            style={({ pressed }) => [
-              styles.row,
-              {
-                backgroundColor: pressed
-                  ? colors.primaryMuted
-                  : colors.surfaceMuted,
-              },
-            ]}
-          >
-            <View style={[styles.iconWrap, { backgroundColor: colors.primaryMuted }]}>
-              <Icon name={Icons.scan} size={22} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <AppText variant="bodyBold">Add food by barcode</AppText>
-              <AppText muted variant="caption">
-                Scan and save nutrition automatically
-              </AppText>
-            </View>
-          </Pressable>
+          ))}
         </Pressable>
       </Pressable>
     </Modal>
@@ -96,35 +81,25 @@ export function InventoryAddSheet({
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
+  backdrop: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
-    borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    paddingHorizontal: Gutter,
+    paddingTop: 10,
   },
   handle: {
     alignSelf: 'center',
-    width: 42,
+    width: 40,
     height: 4,
-    borderRadius: Radius.full,
+    borderRadius: 2,
     marginBottom: Spacing.md,
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    padding: Spacing.md,
-    borderRadius: Radius.md,
-    marginBottom: Spacing.sm,
-  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 14 },
   iconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.md,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
   },

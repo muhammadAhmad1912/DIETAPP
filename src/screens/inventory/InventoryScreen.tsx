@@ -2,31 +2,46 @@ import React, { useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  TextInput,
   View,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { CompositeNavigationProp } from '@react-navigation/native';
+import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import Animated, { Easing, FadeOut, LinearTransition } from 'react-native-reanimated';
+import * as Haptics from 'expo-haptics';
+import {
+  CircleHelp,
+  ClipboardList,
+  Package,
+  Plus,
+  ScanBarcode,
+  Search,
+  ShoppingBasket,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react-native';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { Input } from '@/components/ui/Input';
-import { Icon, Icons } from '@/components/ui/Icon';
+import { Hairline } from '@/components/ui/Hairline';
+import { IconButton } from '@/components/ui/IconButton';
 import { InventoryAddSheet } from '@/components/ui/InventoryAddSheet';
 import { PressableScale } from '@/components/ui/PressableScale';
-import { CircleHelp, ClipboardList, ShoppingBasket } from 'lucide-react-native';
+import { FoodTile } from '@/components/foods/FoodTile';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useInventory } from '@/contexts/InventoryContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { Radius, Spacing } from '@/theme/tokens';
+import { Gutter, Spacing } from '@/theme/tokens';
 import type { InventoryItem } from '@/types/database';
 import type { MainTabParamList, RootStackParamList } from '@/types/navigation';
 import { inventoryToFood } from '@/utils/foodHelpers';
@@ -36,6 +51,10 @@ type InventoryNav = CompositeNavigationProp<
   NativeStackNavigationProp<RootStackParamList>
 >;
 
+const SMOOTH = LinearTransition.duration(240).easing(Easing.out(Easing.cubic));
+const ALL = '__all__';
+
+/** Pantry — what's in your kitchen, searchable, swipe to remove. */
 export function InventoryScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation<InventoryNav>();
@@ -43,68 +62,90 @@ export function InventoryScreen() {
   const { favorites, toggleFavoriteFood } = useAppData();
   const { items, loading, syncing, error, sync, removeItem } = useInventory();
   const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<string>(ALL);
   const [addOpen, setAddOpen] = useState(false);
 
   const isFavoriteItem = (item: InventoryItem) =>
     favorites.some(
       (f) =>
-        (item.barcode != null &&
-          item.barcode.length > 0 &&
-          f.barcode === item.barcode) ||
+        (item.barcode != null && item.barcode.length > 0 && f.barcode === item.barcode) ||
         f.name.toLowerCase() === item.name.toLowerCase(),
     );
 
+  const categories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const it of items) {
+      const c = it.category?.trim();
+      if (c) counts.set(c, (counts.get(c) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  }, [items]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (item) =>
+    return items.filter((item) => {
+      if (category !== ALL && item.category?.trim() !== category) return false;
+      if (!q) return true;
+      return (
         item.name.toLowerCase().includes(q) ||
         (item.brand?.toLowerCase().includes(q) ?? false) ||
         (item.barcode?.includes(q) ?? false) ||
-        (item.category?.toLowerCase().includes(q) ?? false),
-    );
-  }, [items, query]);
+        (item.category?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [items, query, category]);
 
-  const confirmDelete = (item: InventoryItem) => {
-    Alert.alert('Delete food?', `Remove “${item.name}” from inventory?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => void removeItem(item.id),
-      },
-    ]);
-  };
+  const withMacros = items.filter((i) => i.calories != null).length;
 
   const openAdd = () => {
     if (!user) {
-      Alert.alert('Sign in required', 'Sign in to manage inventory.');
+      Alert.alert('Sign in required', 'Sign in to manage your pantry.');
       return;
     }
     setAddOpen(true);
   };
 
-  return (
-    <Screen padded={false}>
-      <View style={[styles.header, { paddingHorizontal: Spacing.lg }]}>
-        <View>
-          <AppText variant="titleL">Pantry</AppText>
-          <AppText faint variant="labelS">
-            {items.length} food{items.length === 1 ? '' : 's'} · pull to sync
-          </AppText>
+  const header = (
+    <View>
+      <View style={styles.titleRow}>
+        <AppText variant="titleL" accessibilityRole="header">
+          Pantry
+        </AppText>
+        <View style={styles.titleActions}>
+          <IconButton
+            icon={ScanBarcode}
+            accessibilityLabel="Scan a barcode into your pantry"
+            onPress={() => navigation.navigate('BarcodeScanner', { mode: 'inventory' })}
+          />
+          <IconButton icon={Plus} tone="ink" accessibilityLabel="Add to pantry" onPress={openAdd} />
         </View>
       </View>
+
+      <View style={styles.bigRow}>
+        <AppText variant="displayL" tabular>
+          {items.length}
+        </AppText>
+        <AppText variant="body" muted>
+          {items.length === 1 ? 'food in stock' : 'foods in stock'}
+        </AppText>
+      </View>
+      <AppText variant="labelM" muted style={styles.subline}>
+        {syncing
+          ? 'Syncing with your account…'
+          : items.length
+            ? `${withMacros} with nutrition · pull down to sync`
+            : 'Synced to your account'}
+      </AppText>
 
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.shortcuts}
-        style={{ flexGrow: 0 }}
+        style={styles.bleed}
       >
         {[
           { label: 'Grocery list', Icon: ShoppingBasket, tint: colors.carbs, onPress: () => navigation.navigate('GroceryList') },
-          { label: 'Meal planner', Icon: ClipboardList, tint: colors.primary, onPress: () => navigation.navigate('MealPlanner') },
+          { label: 'Meal planner', Icon: ClipboardList, tint: colors.protein, onPress: () => navigation.navigate('MealPlanner') },
           { label: 'Can I eat this?', Icon: CircleHelp, tint: colors.fat, onPress: () => navigation.navigate('CanIEatThis') },
         ].map((s) => (
           <PressableScale
@@ -113,56 +154,87 @@ export function InventoryScreen() {
             onPress={s.onPress}
             style={[styles.shortcut, { backgroundColor: colors.surface }]}
           >
-            <s.Icon size={16} color={s.tint} strokeWidth={2} />
+            <View style={[styles.shortcutIcon, { backgroundColor: `${s.tint}24` }]}>
+              <s.Icon size={15} color={s.tint} strokeWidth={2.2} />
+            </View>
             <AppText variant="labelM">{s.label}</AppText>
           </PressableScale>
         ))}
       </ScrollView>
 
-      <View style={styles.searchRow}>
-        <View style={{ flex: 1 }}>
-          <Input
-            placeholder="Search foods…"
+      {items.length > 0 ? (
+        <View style={[styles.field, { backgroundColor: colors.surface }]}>
+          <Search size={19} color={colors.textTertiary} strokeWidth={2} />
+          <TextInput
             value={query}
             onChangeText={setQuery}
+            placeholder="Search your pantry"
+            placeholderTextColor={colors.textTertiary}
+            returnKeyType="search"
+            accessibilityLabel="Search your pantry"
+            style={[styles.input, { color: colors.text }]}
           />
+          {query ? (
+            <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Clear search">
+              <X size={17} color={colors.textTertiary} />
+            </Pressable>
+          ) : null}
         </View>
-        <Pressable
-          accessibilityLabel="Add to inventory"
-          onPress={openAdd}
-          style={({ pressed }) => [
-            styles.addBtn,
-            {
-              backgroundColor: colors.primary,
-              transform: [{ scale: pressed ? 0.96 : 1 }],
-              shadowColor: colors.primary,
-            },
-          ]}
+      ) : null}
+
+      {categories.length > 1 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.cats}
+          style={styles.bleed}
         >
-          <Icon name={Icons.add} size={26} color={colors.textInverse} />
-        </Pressable>
-      </View>
+          {[ALL, ...categories].map((c) => {
+            const active = c === category;
+            return (
+              <Pressable
+                key={c}
+                onPress={() => setCategory(c)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={[
+                  styles.cat,
+                  { backgroundColor: active ? colors.ink : 'transparent', borderColor: active ? colors.ink : colors.border },
+                ]}
+              >
+                <AppText variant="labelM" color={active ? colors.onInk : colors.textSecondary}>
+                  {c === ALL ? 'All' : c}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
 
       {error ? (
-        <AppText
-          style={{
-            color: colors.danger,
-            paddingHorizontal: Spacing.md,
-            marginBottom: Spacing.sm,
-          }}
-        >
+        <AppText variant="labelM" color={colors.danger} style={{ marginTop: Spacing.sm }}>
           {error}
         </AppText>
       ) : null}
 
+      {filtered.length > 0 ? (
+        <AppText variant="overline" muted style={styles.listLabel}>
+          {query.trim() || category !== ALL ? `${filtered.length} match${filtered.length === 1 ? '' : 'es'}` : 'In stock'}
+        </AppText>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <Screen padded={false}>
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{
-          paddingHorizontal: Spacing.md,
-          paddingBottom: Spacing.xxl + 40,
-          gap: Spacing.sm,
-        }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.list}
+        ListHeaderComponent={header}
         refreshControl={
           <RefreshControl
             refreshing={loading || syncing}
@@ -171,98 +243,41 @@ export function InventoryScreen() {
           />
         }
         ListEmptyComponent={
-          <EmptyState
-            icon={Icons.inventory}
-            title={query.trim() ? 'No matches' : 'No inventory yet'}
-            message={
-              query.trim()
-                ? 'Try a different search.'
-                : 'Add foods manually or scan a barcode. Items sync to your account.'
-            }
-            actionTitle={query.trim() ? undefined : 'Add food'}
-            onAction={query.trim() ? undefined : openAdd}
-          />
-        }
-        renderItem={({ item }) => (
-          <Card tint={colors.cardCalories} style={styles.itemCard} elevated={false}>
-            <Pressable
-              onPress={() =>
-                navigation.navigate('InventoryItemDetail', { itemId: item.id })
-              }
-              style={styles.itemMain}
-            >
-              <View style={[styles.itemIcon, { backgroundColor: colors.surface }]}>
-                <Icon name={Icons.calories} size={18} color={colors.primary} />
+          loading ? undefined : query.trim() || category !== ALL ? (
+            <AppText variant="body" muted style={styles.noMatch}>
+              Nothing matches “{query.trim() || category}”.
+            </AppText>
+          ) : (
+            <View style={styles.empty}>
+              <View style={[styles.emptyIcon, { backgroundColor: colors.surface }]}>
+                <Package size={30} color={colors.carbs} strokeWidth={1.8} />
               </View>
-              <View style={{ flex: 1 }}>
-                <AppText variant="bodyBold" numberOfLines={1}>
-                  {item.name}
-                </AppText>
-                <AppText muted variant="caption" numberOfLines={1}>
-                  {item.brand ? `${item.brand} · ` : ''}
-                  {item.calories != null
-                    ? `${Math.round(item.calories)} kcal`
-                    : 'No macros'}
-                  {item.barcode ? ` · ${item.barcode}` : ''}
-                </AppText>
-              </View>
-              <Pressable
-                accessibilityLabel={
-                  isFavoriteItem(item) ? 'Remove from favorites' : 'Add to favorites'
-                }
-                onPress={(e) => {
-                  e.stopPropagation?.();
-                  void toggleFavoriteFood({
-                    ...inventoryToFood(item),
-                    is_favorite: isFavoriteItem(item),
-                  });
-                }}
-                hitSlop={10}
-                style={styles.starBtn}
-              >
-                <Icon
-                  name={isFavoriteItem(item) ? Icons.star : Icons.starOutline}
-                  size={22}
-                  color={
-                    isFavoriteItem(item) ? colors.primary : colors.textSecondary
-                  }
-                />
-              </Pressable>
-              <AppText style={{ color: colors.primary, fontWeight: '800' }}>
-                {Number(item.quantity)} {item.unit}
+              <AppText variant="titleM" style={{ textAlign: 'center' }}>
+                Your pantry is empty
               </AppText>
-            </Pressable>
-            <View style={styles.itemActions}>
-              <Pressable
-                onPress={() =>
-                  navigation.navigate('InventoryItemDetail', { itemId: item.id })
-                }
-                style={[styles.actionBtn, { backgroundColor: colors.surface }]}
-                hitSlop={6}
-              >
-                <Icon name={Icons.edit} size={18} color={colors.primary} />
-                <AppText
-                  variant="caption"
-                  style={{ color: colors.primary, fontWeight: '700' }}
-                >
-                  Edit
-                </AppText>
-              </Pressable>
-              <Pressable
-                onPress={() => confirmDelete(item)}
-                style={[styles.actionBtn, { backgroundColor: colors.surface }]}
-                hitSlop={6}
-              >
-                <Icon name={Icons.trash} size={18} color={colors.danger} />
-                <AppText
-                  variant="caption"
-                  style={{ color: colors.danger, fontWeight: '700' }}
-                >
-                  Delete
-                </AppText>
-              </Pressable>
+              <AppText variant="body" muted style={{ textAlign: 'center' }}>
+                Add what's in your kitchen and it shows up when you log meals.
+              </AppText>
+              <Button title="Add food" variant="accent" onPress={openAdd} style={{ marginTop: Spacing.md }} />
             </View>
-          </Card>
+          )
+        }
+        renderItem={({ item, index }) => (
+          <Animated.View layout={SMOOTH} exiting={FadeOut.duration(160)}>
+            {index > 0 ? <Hairline style={{ marginLeft: 58 }} /> : null}
+            <PantryRow
+              item={item}
+              favorite={isFavoriteItem(item)}
+              onOpen={() => navigation.navigate('InventoryItemDetail', { itemId: item.id })}
+              onToggleFavorite={() =>
+                void toggleFavoriteFood({ ...inventoryToFood(item), is_favorite: isFavoriteItem(item) })
+              }
+              onDelete={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                void removeItem(item.id);
+              }}
+            />
+          </Animated.View>
         )}
       />
 
@@ -282,92 +297,181 @@ export function InventoryScreen() {
   );
 }
 
+function PantryRow({
+  item,
+  favorite,
+  onOpen,
+  onToggleFavorite,
+  onDelete,
+}: {
+  item: InventoryItem;
+  favorite: boolean;
+  onOpen: () => void;
+  onToggleFavorite: () => void;
+  onDelete: () => void;
+}) {
+  const { colors } = useTheme();
+  const qty = Number(item.quantity);
+  const low = qty > 0 && qty <= 1;
+  const out = qty <= 0;
+
+  return (
+    <ReanimatedSwipeable
+      friction={1.6}
+      rightThreshold={44}
+      overshootRight={false}
+      renderRightActions={(_p, _t, methods) => (
+        <Pressable
+          onPress={() => {
+            methods.close();
+            onDelete();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete ${item.name}`}
+          style={[styles.swipeAction, { backgroundColor: colors.danger }]}
+        >
+          <Trash2 size={18} color="#FFFFFF" strokeWidth={2} />
+          <AppText variant="labelM" color="#FFFFFF">
+            Delete
+          </AppText>
+        </Pressable>
+      )}
+    >
+      <Pressable
+        onPress={onOpen}
+        accessibilityRole="button"
+        style={({ pressed }) => [styles.row, { backgroundColor: colors.background, opacity: pressed ? 0.7 : 1 }]}
+      >
+        {item.image_url ? (
+          <Image source={{ uri: item.image_url }} style={styles.thumb} />
+        ) : (
+          <FoodTile
+            food={{
+              name: item.name,
+              protein_g: item.protein_g ?? 0,
+              carbs_g: item.carbs_g ?? 0,
+              fat_g: item.fat_g ?? 0,
+            }}
+          />
+        )}
+        <View style={{ flex: 1, gap: 2 }}>
+          <AppText variant="bodyL" numberOfLines={1}>
+            {item.name}
+          </AppText>
+          <AppText variant="labelS" faint numberOfLines={1} tabular>
+            {[
+              item.brand,
+              item.calories != null ? `${Math.round(item.calories)} kcal` : 'No nutrition yet',
+              item.protein_g != null ? `${Math.round(item.protein_g)} g protein` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </AppText>
+        </View>
+        <Pressable
+          onPress={onToggleFavorite}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={favorite ? 'Remove from favorites' : 'Add to favorites'}
+        >
+          <Star
+            size={19}
+            color={favorite ? colors.carbs : colors.textTertiary}
+            fill={favorite ? colors.carbs : 'transparent'}
+            strokeWidth={1.9}
+          />
+        </Pressable>
+        <View
+          style={[
+            styles.qty,
+            {
+              backgroundColor: out ? `${colors.danger}1F` : low ? `${colors.carbs}2E` : colors.surface,
+            },
+          ]}
+        >
+          <AppText
+            variant="labelM"
+            tabular
+            color={out ? colors.danger : colors.text}
+          >
+            {out ? 'Out' : `${qty} ${item.unit}`}
+          </AppText>
+        </View>
+      </Pressable>
+    </ReanimatedSwipeable>
+  );
+}
+
 const styles = StyleSheet.create({
-  shortcuts: {
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.md,
+  list: { paddingHorizontal: Gutter, paddingBottom: Spacing.xxl },
+  bleed: { marginHorizontal: -Gutter, flexGrow: 0 },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: Spacing.sm,
+    marginBottom: Spacing.md,
   },
+  titleActions: { flexDirection: 'row', gap: 10 },
+  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  subline: { marginTop: 2, marginBottom: Spacing.lg },
+  shortcuts: { gap: 10, paddingHorizontal: Gutter },
   shortcut: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 14,
-    height: 40,
-    borderRadius: 999,
+    paddingLeft: 6,
+    paddingRight: 14,
+    height: 44,
+    borderRadius: 22,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  shortcutIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
-    paddingTop: Spacing.sm,
-    marginBottom: Spacing.md,
+    justifyContent: 'center',
   },
-  countPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.full,
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    marginBottom: Spacing.sm,
-  },
-  addBtn: {
-    width: 52,
+  field: {
     height: 52,
-    borderRadius: Radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 1,
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
-  },
-  empty: {
-    alignItems: 'center',
-    paddingVertical: Spacing.xl,
-  },
-  itemCard: {
-    padding: Spacing.sm,
-    gap: Spacing.sm,
-  },
-  itemMain: {
+    borderRadius: 26,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.xs,
-    paddingTop: Spacing.xs,
+    paddingHorizontal: 18,
+    gap: 10,
+    marginTop: Spacing.lg,
   },
-  itemIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: Radius.sm,
+  input: { flex: 1, fontSize: 16, paddingVertical: 0 },
+  cats: { gap: 8, paddingHorizontal: Gutter, paddingTop: Spacing.md },
+  cat: {
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 17,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  starBtn: {
-    padding: 4,
-  },
-  itemActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.xs,
-    paddingBottom: Spacing.xs,
-  },
-  actionBtn: {
-    flex: 1,
-    flexDirection: 'row',
+  listLabel: { marginTop: Spacing.xl, marginBottom: Spacing.xs },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
+  thumb: { width: 44, height: 44, borderRadius: 14 },
+  qty: { minWidth: 56, height: 30, paddingHorizontal: 10, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  swipeAction: {
+    width: 96,
+    marginVertical: 6,
+    marginLeft: 8,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: Radius.sm,
+    gap: 2,
+  },
+  noMatch: { marginTop: Spacing.lg },
+  empty: { alignItems: 'center', gap: 8, paddingTop: Spacing.xl, paddingHorizontal: Spacing.md },
+  emptyIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.sm,
   },
 });
