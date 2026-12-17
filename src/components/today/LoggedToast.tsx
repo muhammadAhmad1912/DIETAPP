@@ -1,11 +1,7 @@
 import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, {
-  FadeOutUp,
-  SlideInUp,
-  ZoomIn,
-} from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { Check } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -30,14 +26,14 @@ export function LoggedToast({ title, detail, onDone, durationMs = 2400 }: Logged
   return (
     <View pointerEvents="none" style={[styles.wrap, { top: insets.top + 8 }]}>
       <Animated.View
-        entering={SlideInUp.springify().damping(15).stiffness(180)}
-        exiting={FadeOutUp.duration(220)}
+        entering={FadeInUp.duration(280).easing(Easing.out(Easing.cubic))}
+        exiting={FadeOutUp.duration(200).easing(Easing.in(Easing.cubic))}
         style={[styles.toast, { backgroundColor: colors.ink }]}
         accessibilityLiveRegion="polite"
         accessibilityLabel={`${title}. ${detail}`}
       >
         <Animated.View
-          entering={ZoomIn.delay(180).springify().damping(10).stiffness(260)}
+          entering={FadeIn.delay(140).duration(200)}
           style={[styles.check, { backgroundColor: colors.lime }]}
         >
           <Check size={16} color={colors.onLime} strokeWidth={3} />

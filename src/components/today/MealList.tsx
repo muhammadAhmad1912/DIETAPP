@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { format } from 'date-fns';
 import Animated, {
-  FadeIn,
+  Easing,
   FadeInDown,
   FadeOut,
   LinearTransition,
@@ -66,6 +66,8 @@ interface MealListProps {
 }
 
 const ROW_H = 80;
+/** Rows below a removed meal glide up — eased, no spring overshoot. */
+const SMOOTH = LinearTransition.duration(240).easing(Easing.out(Easing.cubic));
 
 /** Today's meals as an open list (no cards), ending in a suggested next slot. */
 export function MealList({
@@ -79,7 +81,6 @@ export function MealList({
   onDeleteMeal,
 }: MealListProps) {
   const { colors } = useTheme();
-  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const slotMeta =
     remainingKcal > 0
@@ -93,23 +94,16 @@ export function MealList({
       {meals.map((meal) => (
         <Animated.View
           key={meal.id}
-          entering={meal.id === highlightId ? FadeInDown.springify().damping(16) : undefined}
-          exiting={FadeOut.duration(180)}
-          layout={LinearTransition.springify().damping(18)}
+          entering={meal.id === highlightId ? FadeInDown.duration(240) : undefined}
+          exiting={FadeOut.duration(160)}
+          layout={SMOOTH}
         >
           <MealRow
             meal={meal}
             highlighted={meal.id === highlightId}
-            confirming={confirmId === meal.id}
             onOpen={() => onOpenMeal(meal.id)}
-            onAskDelete={() => {
+            onDelete={() => {
               void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              setConfirmId(meal.id);
-            }}
-            onCancelDelete={() => setConfirmId(null)}
-            onConfirmDelete={() => {
-              void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-              setConfirmId(null);
               onDeleteMeal(meal.id);
             }}
           />
@@ -117,7 +111,7 @@ export function MealList({
         </Animated.View>
       ))}
 
-      <Animated.View layout={LinearTransition.springify().damping(18)}>
+      <Animated.View layout={SMOOTH}>
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={`Add ${mealTypeLabel(nextType)}`}
@@ -143,19 +137,13 @@ export function MealList({
 function MealRow({
   meal,
   highlighted,
-  confirming,
   onOpen,
-  onAskDelete,
-  onCancelDelete,
-  onConfirmDelete,
+  onDelete,
 }: {
   meal: MealWithItems;
   highlighted: boolean;
-  confirming: boolean;
   onOpen: () => void;
-  onAskDelete: () => void;
-  onCancelDelete: () => void;
-  onConfirmDelete: () => void;
+  onDelete: () => void;
 }) {
   const { colors } = useTheme();
   const tint: Record<MealType, string> = {
@@ -178,41 +166,6 @@ function MealRow({
   }, [highlighted, glow]);
   const glowStyle = useAnimatedStyle(() => ({ opacity: glow.value }));
 
-  if (confirming) {
-    return (
-      <Animated.View
-        entering={FadeIn.duration(160)}
-        style={[styles.confirm, { backgroundColor: `${colors.danger}14` }]}
-      >
-        <View style={{ flex: 1 }}>
-          <AppText variant="bodyStrong" numberOfLines={1}>
-            Delete {name}?
-          </AppText>
-          <AppText variant="labelS" muted>
-            {kcal} kcal will be removed
-          </AppText>
-        </View>
-        <Pressable
-          onPress={onCancelDelete}
-          style={[styles.confirmBtn, { backgroundColor: colors.surface }]}
-          accessibilityRole="button"
-        >
-          <AppText variant="labelM">Cancel</AppText>
-        </Pressable>
-        <Pressable
-          onPress={onConfirmDelete}
-          style={[styles.confirmBtn, { backgroundColor: colors.danger }]}
-          accessibilityRole="button"
-          accessibilityLabel={`Delete ${name}`}
-        >
-          <AppText variant="labelM" color="#FFFFFF">
-            Delete
-          </AppText>
-        </Pressable>
-      </Animated.View>
-    );
-  }
-
   return (
     <ReanimatedSwipeable
       friction={1.6}
@@ -222,7 +175,7 @@ function MealRow({
         <Pressable
           onPress={() => {
             methods.close();
-            onAskDelete();
+            onDelete();
           }}
           style={[styles.swipeAction, { backgroundColor: colors.danger }]}
           accessibilityRole="button"
@@ -301,21 +254,5 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     marginVertical: 8,
     marginLeft: 8,
-  },
-  confirm: {
-    minHeight: ROW_H,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    borderRadius: 18,
-    marginVertical: 4,
-  },
-  confirmBtn: {
-    height: 38,
-    paddingHorizontal: 14,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });
