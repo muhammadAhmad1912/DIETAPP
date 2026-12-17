@@ -1,3 +1,4 @@
+import { Fonts } from '@/theme/tokens';
 import React from 'react';
 import { View } from 'react-native';
 import {
@@ -72,10 +73,10 @@ export function RootNavigator() {
     <NavigationContainer linking={linking} theme={navTheme}>
       <Stack.Navigator
         screenOptions={{
-          headerStyle: { backgroundColor: colors.surface },
-          headerTintColor: colors.primary,
-          headerTitleStyle: { color: colors.text, fontWeight: '600' },
-          headerBackTitle: 'Back',
+          headerStyle: { backgroundColor: colors.background },
+          headerTintColor: colors.text,
+          headerTitleStyle: { color: colors.text, fontFamily: Fonts.semibold, fontSize: 17 },
+          headerBackButtonDisplayMode: 'minimal',
           headerShadowVisible: false,
           contentStyle: { backgroundColor: colors.background },
           animation: 'slide_from_right',
@@ -106,12 +107,12 @@ export function RootNavigator() {
             <Stack.Screen
               name="AddInventoryItem"
               component={AddInventoryItemScreen}
-              options={{ title: 'Add item' }}
+              options={{ title: '' }}
             />
             <Stack.Screen
               name="InventoryItemDetail"
               component={InventoryItemDetailScreen}
-              options={{ title: 'Item' }}
+              options={{ title: '' }}
             />
             <Stack.Screen
               name="AddMeal"
@@ -121,13 +122,13 @@ export function RootNavigator() {
             <Stack.Screen
               name="FoodSearch"
               component={FoodSearchScreen}
-              options={{ title: 'Search foods', animation: 'fade_from_bottom' }}
+              options={{ title: '', animation: 'fade_from_bottom' }}
             />
             <Stack.Screen
               name="BarcodeScanner"
               component={BarcodeScannerScreen}
               options={{
-                title: 'Scan barcode',
+                title: '',
                 headerShown: false,
                 animation: 'fade_from_bottom',
               }}
@@ -135,12 +136,12 @@ export function RootNavigator() {
             <Stack.Screen
               name="MealDetail"
               component={MealDetailScreen}
-              options={{ title: 'Meal', animation: 'slide_from_right' }}
+              options={{ title: '', animation: 'slide_from_right' }}
             />
             <Stack.Screen
               name="DayDetail"
               component={DayDetailScreen}
-              options={{ title: 'Day', animation: 'slide_from_right' }}
+              options={{ title: '', animation: 'slide_from_right' }}
             />
             <Stack.Screen
               name="QuickAdd"
@@ -160,30 +161,30 @@ export function RootNavigator() {
             <Stack.Screen
               name="Settings"
               component={SettingsScreen}
-              options={{ title: 'Settings', animation: 'slide_from_right' }}
+              options={{ title: '', animation: 'slide_from_right' }}
             />
             <Stack.Screen
               name="Favorites"
               component={FavoritesScreen}
-              options={{ title: 'Favorites', animation: 'fade_from_bottom' }}
+              options={{ title: '', animation: 'fade_from_bottom' }}
             />
             <Stack.Screen
               name="CanIEatThis"
               component={CanIEatThisScreen}
               options={{
-                title: 'Can I eat this?',
+                title: '',
                 animation: 'fade_from_bottom',
               }}
             />
             <Stack.Screen
               name="MealPlanner"
               component={MealPlannerScreen}
-              options={{ title: 'Meal planner', animation: 'fade_from_bottom' }}
+              options={{ title: '', animation: 'fade_from_bottom' }}
             />
             <Stack.Screen
               name="GroceryList"
               component={GroceryListScreen}
-              options={{ title: 'Grocery list', animation: 'fade_from_bottom' }}
+              options={{ title: '', animation: 'fade_from_bottom' }}
             />
           </>
         )}

@@ -198,7 +198,7 @@ export function CanIEatThisScreen() {
 
   return (
     <Screen scroll>
-      <AppText variant="title">Can I eat this?</AppText>
+      <AppText variant="titleL">Can I eat this?</AppText>
       <AppText muted style={{ marginBottom: Spacing.md }}>
         Check a food against today&apos;s remaining budget
       </AppText>
@@ -257,7 +257,7 @@ export function CanIEatThisScreen() {
                 )
               ) : (
                 <>
-                  <AppText variant="subtitle" style={{ marginBottom: Spacing.sm }}>
+                  <AppText variant="titleM" style={{ marginBottom: Spacing.sm }}>
                     Favorites & recent
                   </AppText>
                   {suggestions.length === 0 ? (
@@ -286,7 +286,7 @@ export function CanIEatThisScreen() {
           <Card tint={colors.cardCalories} style={styles.selectedCard}>
             <View style={styles.selectedHead}>
               <View style={{ flex: 1 }}>
-                <AppText variant="subtitle">{selected.name}</AppText>
+                <AppText variant="titleM">{selected.name}</AppText>
                 <AppText muted variant="caption">
                   {selected.brand ? `${selected.brand} · ` : ''}
                   {Math.round(selected.calories)} kcal / {selected.serving_size_g}g
@@ -343,7 +343,7 @@ export function CanIEatThisScreen() {
                   size={26}
                   color={verdict.fits ? colors.primary : colors.accent}
                 />
-                <AppText variant="subtitle">
+                <AppText variant="titleM">
                   {verdict.fits ? 'Yes — this fits' : 'Over goal if you eat this'}
                 </AppText>
               </View>

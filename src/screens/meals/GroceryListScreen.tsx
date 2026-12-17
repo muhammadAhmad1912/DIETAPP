@@ -175,7 +175,7 @@ export function GroceryListScreen() {
     <Screen>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <AppText variant="title">Grocery list</AppText>
+          <AppText variant="titleL">Grocery list</AppText>
           <AppText muted>
             {list
               ? `From meal plans · ${rangeLabel}`
@@ -216,7 +216,7 @@ export function GroceryListScreen() {
       {composerOpen ? (
         <Card tint={colors.surface} style={styles.addCard}>
           <View style={styles.composerHead}>
-            <AppText variant="subtitle">Add your own</AppText>
+            <AppText variant="titleM">Add your own</AppText>
             <Pressable onPress={closeComposer} hitSlop={10}>
               <Icon name={Icons.close} size={20} color={colors.textSecondary} />
             </Pressable>
@@ -282,7 +282,7 @@ export function GroceryListScreen() {
       ) : (
         <>
           <View style={styles.listHead}>
-            <AppText variant="subtitle">{progress.remaining} to buy</AppText>
+            <AppText variant="titleM">{progress.remaining} to buy</AppText>
             {progress.checked > 0 ? (
               <Pressable onPress={() => void onClearChecked()} hitSlop={8}>
                 <AppText style={{ color: colors.primary, fontWeight: '700' }}>

@@ -45,7 +45,7 @@ export function BarcodeScannerScreen() {
   if (!permission.granted) {
     return (
       <Screen>
-        <AppText variant="title">Camera access needed</AppText>
+        <AppText variant="titleL">Camera access needed</AppText>
         <AppText muted style={{ marginVertical: Spacing.md }}>
           Allow camera access to scan product barcodes.
         </AppText>

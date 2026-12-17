@@ -1,19 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { format } from 'date-fns';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { Hairline } from '@/components/ui/Hairline';
 import { LoadingBlock } from '@/components/ui/LoadingBlock';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { FoodTile } from '@/components/foods/FoodTile';
+import { MEAL_ICONS, mealTypeLabel } from '@/components/today/MealList';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { localRepo } from '@/services/local/repository';
-import { MEAL_TYPES } from '@/constants/config';
 import { Spacing } from '@/theme/tokens';
 import type { MealWithItems } from '@/types/models';
 import type { RootStackParamList } from '@/types/navigation';
-import { format } from 'date-fns';
 
+/** A logged meal: totals, macro split and each food. */
 export function MealDetailScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation();
@@ -33,8 +37,6 @@ export function MealDetailScreen() {
     );
   }
 
-  const label =
-    MEAL_TYPES.find((m) => m.value === meal.meal_type)?.label ?? meal.meal_type;
   const totals = meal.items.reduce(
     (acc, item) => {
       acc.calories += item.calories;
@@ -45,38 +47,88 @@ export function MealDetailScreen() {
     },
     { calories: 0, protein: 0, carbs: 0, fat: 0 },
   );
+  const MealIcon = MEAL_ICONS[meal.meal_type];
+  const macros = [
+    { l: 'Protein', g: totals.protein, k: totals.protein * 4, c: colors.protein },
+    { l: 'Carbs', g: totals.carbs, k: totals.carbs * 4, c: colors.carbs },
+    { l: 'Fat', g: totals.fat, k: totals.fat * 9, c: colors.fat },
+  ];
+  const macroKcal = macros.reduce((s, m) => s + m.k, 0);
 
   return (
     <Screen scroll>
-      <AppText variant="title">{meal.name}</AppText>
-      <AppText muted>
-        {label} · {format(new Date(meal.logged_at), 'PPp')}
+      <View style={styles.typeRow}>
+        <View style={[styles.typeIcon, { backgroundColor: `${colors.calories}1F` }]}>
+          <MealIcon size={16} color={colors.calories} strokeWidth={2.2} />
+        </View>
+        <AppText variant="labelM" muted>
+          {mealTypeLabel(meal.meal_type)} · {format(new Date(meal.logged_at), 'EEE d MMM, HH:mm')}
+        </AppText>
+      </View>
+      <AppText variant="titleL" accessibilityRole="header" style={{ marginTop: Spacing.sm }}>
+        {meal.name}
       </AppText>
 
-      <View style={{ marginTop: Spacing.lg, gap: Spacing.sm }}>
-        {meal.items.map((item) => (
-          <View
-            key={item.id}
-            style={[styles.item, { borderColor: colors.border }]}
-          >
-            <AppText variant="bodyBold">{item.food_name}</AppText>
-            <AppText muted variant="caption">
-              {item.servings} × {item.serving_size_g / item.servings}g ·{' '}
-              {Math.round(item.calories)} kcal
+      <View style={styles.bigRow}>
+        <AppText variant="displayL" tabular>
+          {Math.round(totals.calories).toLocaleString()}
+        </AppText>
+        <AppText variant="body" muted>
+          kcal
+        </AppText>
+      </View>
+
+      <View style={styles.split}>
+        {macroKcal > 0 ? (
+          macros.map((m) => (
+            <View key={m.l} style={[styles.seg, { flex: Math.max(0.03, m.k / macroKcal), backgroundColor: m.c }]} />
+          ))
+        ) : (
+          <View style={[styles.seg, { flex: 1, backgroundColor: colors.surfaceMuted }]} />
+        )}
+      </View>
+      <View style={styles.macroCols}>
+        {macros.map((m) => (
+          <View key={m.l} style={{ gap: 2 }}>
+            <View style={styles.legend}>
+              <View style={[styles.dot, { backgroundColor: m.c }]} />
+              <AppText variant="labelM" muted>
+                {m.l}
+              </AppText>
+            </View>
+            <AppText variant="number" tabular>
+              {Math.round(m.g)} g
             </AppText>
           </View>
         ))}
       </View>
 
-      <AppText style={{ marginTop: Spacing.md }}>
-        Total: {Math.round(totals.calories)} kcal · P {Math.round(totals.protein)}g ·
-        C {Math.round(totals.carbs)}g · F {Math.round(totals.fat)}g
-      </AppText>
+      <SectionHeader title="Foods" size="l" meta={`${meal.items.length} item${meal.items.length === 1 ? '' : 's'}`} style={styles.section} />
+      {meal.items.map((item, i) => (
+        <View key={item.id}>
+          {i > 0 ? <Hairline style={{ marginLeft: 58 }} /> : null}
+          <View style={styles.item}>
+            <FoodTile food={{ name: item.food_name, protein_g: item.protein_g, carbs_g: item.carbs_g, fat_g: item.fat_g }} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <AppText variant="bodyL" numberOfLines={1}>
+                {item.food_name}
+              </AppText>
+              <AppText variant="labelS" faint tabular>
+                {item.servings} × {Math.round(item.serving_size_g / item.servings)} g · P {Math.round(item.protein_g)} · C{' '}
+                {Math.round(item.carbs_g)} · F {Math.round(item.fat_g)}
+              </AppText>
+            </View>
+            <AppText variant="bodyStrong" tabular>
+              {Math.round(item.calories)}
+            </AppText>
+          </View>
+        </View>
+      ))}
 
       <Button
         title="Delete meal"
         variant="danger"
-        style={{ marginTop: Spacing.xl }}
+        style={{ marginTop: Spacing.xxl }}
         onPress={() => {
           Alert.alert('Delete meal?', 'This cannot be undone.', [
             { text: 'Cancel', style: 'cancel' },
@@ -96,9 +148,14 @@ export function MealDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  item: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    padding: Spacing.md,
-  },
+  typeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  typeIcon: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: Spacing.md },
+  split: { flexDirection: 'row', gap: 3, height: 10, marginTop: Spacing.lg },
+  seg: { borderRadius: 5 },
+  macroCols: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 },
+  legend: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  section: { marginTop: Spacing.xl + 8, marginBottom: Spacing.xs },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
 });

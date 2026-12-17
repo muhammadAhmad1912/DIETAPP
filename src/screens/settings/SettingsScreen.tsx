@@ -60,13 +60,13 @@ export function SettingsScreen() {
 
   return (
     <Screen scroll>
-      <AppText variant="title">Settings</AppText>
+      <AppText variant="titleL">Settings</AppText>
       <AppText muted style={{ marginBottom: Spacing.sm }}>
         Goals, appearance, and account
       </AppText>
 
       <Card style={styles.card}>
-        <AppText variant="subtitle">Account</AppText>
+        <AppText variant="titleM">Account</AppText>
         <AppText muted>{user?.email ?? 'Not signed in'}</AppText>
         <AppText muted variant="caption">
           {items.length} inventory items synced to Supabase
@@ -103,7 +103,7 @@ export function SettingsScreen() {
       </Card>
 
       <Card style={styles.card}>
-        <AppText variant="subtitle">Appearance</AppText>
+        <AppText variant="titleM">Appearance</AppText>
         <View style={styles.chips}>
           {themeOptions.map((opt) => (
             <Pressable
@@ -135,7 +135,7 @@ export function SettingsScreen() {
       </Card>
 
       <Card style={styles.card}>
-        <AppText variant="subtitle">Goals</AppText>
+        <AppText variant="titleM">Goals</AppText>
         <Input
           label="Daily calories"
           placeholder="e.g. 2000"
@@ -212,7 +212,7 @@ export function SettingsScreen() {
 
       {notifications ? (
         <Card style={styles.card}>
-          <AppText variant="subtitle">Notifications</AppText>
+          <AppText variant="titleM">Notifications</AppText>
           <Row
             label="Enable reminders"
             value={notifications.enabled}
@@ -253,7 +253,7 @@ export function SettingsScreen() {
       ) : null}
 
       <Card style={styles.card}>
-        <AppText variant="subtitle">Integrations</AppText>
+        <AppText variant="titleM">Integrations</AppText>
         <AppText muted>
           Supabase:{' '}
           {isSupabaseConfigured

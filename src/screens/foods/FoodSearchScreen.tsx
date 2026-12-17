@@ -184,7 +184,7 @@ export function FoodSearchScreen() {
 
   return (
     <Screen scroll>
-      <AppText variant="title">
+      <AppText variant="titleL">
         {favoritesMode
           ? 'Add favorites'
           : selectForMeal
@@ -231,7 +231,7 @@ export function FoodSearchScreen() {
               <>
                 <View style={[styles.sectionHead, { marginTop: Spacing.lg }]}>
                   <Icon name={Icons.suggest} size={18} color={colors.primary} />
-                  <AppText variant="subtitle">
+                  <AppText variant="titleM">
                     Suggested for {mealLabel.toLowerCase()}
                   </AppText>
                 </View>
@@ -239,7 +239,7 @@ export function FoodSearchScreen() {
               </>
             ) : null}
 
-            <AppText variant="subtitle" style={styles.section}>
+            <AppText variant="titleM" style={styles.section}>
               Results
             </AppText>
             {results.filter(
@@ -267,7 +267,7 @@ export function FoodSearchScreen() {
               <>
                 <View style={[styles.sectionHead, { marginTop: Spacing.lg }]}>
                   <Icon name={Icons.suggest} size={18} color={colors.primary} />
-                  <AppText variant="subtitle">
+                  <AppText variant="titleM">
                     Suggested for {mealLabel.toLowerCase()}
                   </AppText>
                 </View>
@@ -287,7 +287,7 @@ export function FoodSearchScreen() {
                   ]}
                 >
                   <Icon name={Icons.star} size={18} color={colors.primary} />
-                  <AppText variant="subtitle">Favorites</AppText>
+                  <AppText variant="titleM">Favorites</AppText>
                 </View>
                 {sections.favorites.length === 0 ? (
                   <EmptyState
@@ -308,7 +308,7 @@ export function FoodSearchScreen() {
 
             {sections.recent.length > 0 ? (
               <>
-                <AppText variant="subtitle" style={styles.section}>
+                <AppText variant="titleM" style={styles.section}>
                   Recent
                 </AppText>
                 {sections.recent.map(renderFood)}
@@ -317,7 +317,7 @@ export function FoodSearchScreen() {
 
             {sections.inventory.length > 0 ? (
               <>
-                <AppText variant="subtitle" style={styles.section}>
+                <AppText variant="titleM" style={styles.section}>
                   Inventory
                 </AppText>
                 {sections.inventory.map(renderFood)}

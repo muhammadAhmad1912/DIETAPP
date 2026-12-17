@@ -3,7 +3,6 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { FadeIn, FadeInUp } from 'react-native-reanimated';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Icon, type AppIconName } from '@/components/ui/Icon';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Radius, Spacing } from '@/theme/tokens';
@@ -39,11 +38,11 @@ export function EmptyState({
     >
       <Animated.View
         entering={FadeIn.delay(40).duration(280)}
-        style={[styles.iconWrap, { backgroundColor: colors.primaryMuted }]}
+        style={[styles.iconWrap, { backgroundColor: colors.surface }]}
       >
         <Icon name={icon} size={compact ? 22 : 28} color={colors.primary} />
       </Animated.View>
-      <AppText variant="bodyBold" style={{ textAlign: 'center' }}>
+      <AppText variant={compact ? 'bodyStrong' : 'titleM'} style={{ textAlign: 'center' }}>
         {title}
       </AppText>
       <AppText muted style={{ textAlign: 'center' }}>
@@ -60,20 +59,14 @@ export function EmptyState({
     </Animated.View>
   );
 
-  if (compact) {
-    return <View style={style}>{body}</View>;
-  }
-
-  return (
-    <Card tint={colors.cardCalories} style={[styles.card, style]}>
-      {body}
-    </Card>
-  );
+  // Open layout (no card) to match the redesign.
+  return <View style={[!compact && styles.card, style]}>{body}</View>;
 }
 
 const styles = StyleSheet.create({
   card: {
     alignItems: 'center',
+    paddingVertical: Spacing.lg,
   },
   inner: {
     alignItems: 'center',
@@ -85,8 +78,8 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
   },
   iconWrap: {
-    width: 56,
-    height: 56,
+    width: 64,
+    height: 64,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',

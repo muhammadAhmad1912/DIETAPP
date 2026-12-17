@@ -161,7 +161,7 @@ export function MealPlannerScreen() {
 
   return (
     <Screen scroll>
-      <AppText variant="title">Meal planner</AppText>
+      <AppText variant="titleL">Meal planner</AppText>
       <AppText muted style={{ marginBottom: Spacing.md }}>
         Plan meals by day — saved automatically
       </AppText>
@@ -226,7 +226,7 @@ export function MealPlannerScreen() {
                   />
                 </View>
                 <View>
-                  <AppText variant="subtitle">{meal.label}</AppText>
+                  <AppText variant="titleM">{meal.label}</AppText>
                   <AppText muted variant="caption">
                     {items.length === 0
                       ? 'Nothing planned'
@@ -312,7 +312,7 @@ export function MealPlannerScreen() {
             onPress={(e) => e.stopPropagation()}
           >
             <View style={[styles.handle, { backgroundColor: colors.border }]} />
-            <AppText variant="title" style={{ marginBottom: Spacing.xs }}>
+            <AppText variant="titleL" style={{ marginBottom: Spacing.xs }}>
               Add to{' '}
               {MEAL_TYPES.find((m) => m.value === pickerSlot)?.label ?? 'meal'}
             </AppText>

@@ -1,5 +1,43 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  Activity,
+  Apple,
+  CalendarDays,
+  ChevronRight,
+  Circle,
+  CircleCheck,
+  CircleHelp,
+  ClipboardList,
+  CloudSun,
+  Coffee,
+  Droplet,
+  Dumbbell,
+  Ellipsis,
+  Flame,
+  House,
+  Leaf,
+  Minus,
+  Moon,
+  Package,
+  PencilLine,
+  Plus,
+  Scale,
+  ScanBarcode,
+  Search,
+  Settings,
+  ShoppingBasket,
+  Sparkles,
+  Star,
+  Sun,
+  Trash2,
+  TrendingUp,
+  TriangleAlert,
+  Trophy,
+  UtensilsCrossed,
+  X,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { useTheme } from '@/contexts/ThemeContext';
 
 export type AppIconName = keyof typeof Ionicons.glyphMap;
@@ -50,7 +88,59 @@ interface IconProps {
   color?: string;
 }
 
+/** Ionicons names used by older screens → the redesign's lucide set. */
+const LUCIDE: Partial<Record<string, { C: LucideIcon; filled?: boolean }>> = {
+  flame: { C: Flame },
+  barbell: { C: Dumbbell },
+  leaf: { C: Leaf },
+  nutrition: { C: Apple },
+  water: { C: Droplet },
+  restaurant: { C: UtensilsCrossed },
+  clipboard: { C: ClipboardList },
+  cart: { C: ShoppingBasket },
+  'ellipse-outline': { C: Circle },
+  home: { C: House },
+  calendar: { C: CalendarDays },
+  'stats-chart': { C: TrendingUp },
+  trophy: { C: Trophy },
+  pulse: { C: Activity },
+  fitness: { C: Scale },
+  cube: { C: Package },
+  'ellipsis-horizontal': { C: Ellipsis },
+  'settings-outline': { C: Settings },
+  'chevron-forward': { C: ChevronRight },
+  add: { C: Plus },
+  barcode: { C: ScanBarcode },
+  search: { C: Search },
+  sparkles: { C: Sparkles },
+  star: { C: Star, filled: true },
+  'star-outline': { C: Star },
+  sunny: { C: Sun },
+  'partly-sunny': { C: CloudSun },
+  moon: { C: Moon },
+  cafe: { C: Coffee },
+  'checkmark-circle': { C: CircleCheck },
+  warning: { C: TriangleAlert },
+  'help-circle': { C: CircleHelp },
+  close: { C: X },
+  remove: { C: Minus },
+  'create-outline': { C: PencilLine },
+  'trash-outline': { C: Trash2 },
+};
+
 export function Icon({ name, size = 22, color }: IconProps) {
   const { colors } = useTheme();
-  return <Ionicons name={name} size={size} color={color ?? colors.primary} />;
+  const tint = color ?? colors.primary;
+  const mapped = LUCIDE[name];
+  if (mapped) {
+    return (
+      <mapped.C
+        size={size}
+        color={tint}
+        strokeWidth={2}
+        fill={mapped.filled ? tint : 'transparent'}
+      />
+    );
+  }
+  return <Ionicons name={name} size={size} color={tint} />;
 }

@@ -34,7 +34,7 @@ export function FavoritesScreen() {
     <Screen scroll>
       <View style={styles.header}>
         <View>
-          <AppText variant="title">Favorites</AppText>
+          <AppText variant="titleL">Favorites</AppText>
           <AppText muted>
             {sorted.length} saved food{sorted.length === 1 ? '' : 's'}
           </AppText>

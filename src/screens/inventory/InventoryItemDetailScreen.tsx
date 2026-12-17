@@ -87,13 +87,13 @@ export function InventoryItemDetailScreen() {
 
   return (
     <Screen scroll>
-      <AppText variant="title">Edit food</AppText>
+      <AppText variant="titleL">Edit food</AppText>
       <AppText muted style={{ marginBottom: Spacing.md }}>
         Source: {item.source}
       </AppText>
 
       <Card tint={colors.cardCalories} style={styles.section}>
-        <AppText variant="subtitle">Details</AppText>
+        <AppText variant="titleM">Details</AppText>
         <Input label="Name" value={name} onChangeText={setName} />
         <Input label="Brand" value={brand} onChangeText={setBrand} />
         <View style={styles.row}>
@@ -119,7 +119,7 @@ export function InventoryItemDetailScreen() {
       </Card>
 
       <Card tint={colors.cardProtein} style={styles.section}>
-        <AppText variant="subtitle">Nutrition (per serving)</AppText>
+        <AppText variant="titleM">Nutrition (per serving)</AppText>
         <Input
           label="Serving size"
           value={serving}
