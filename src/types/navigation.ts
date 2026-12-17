@@ -31,7 +31,8 @@ export type RootStackParamList = {
 };
 
 export type MainTabParamList = {
-  Dashboard: undefined;
+  /** loggedMealId: a meal just saved from Log food — Today confirms it. */
+  Dashboard: { loggedMealId?: string } | undefined;
   History: undefined;
   Progress: undefined;
   Weight: undefined;

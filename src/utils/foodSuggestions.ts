@@ -85,6 +85,17 @@ export function buildFoodSuggestions(
 
     if (!food) continue;
 
+    // The same food can be aggregated twice (once by id, once by name);
+    // fold the duplicate into the first entry so each food appears once.
+    const dup = suggestions.find((sg) => sg.food.id === food.id);
+    if (dup) {
+      dup.times_eaten += agg.count;
+      if (Date.parse(agg.lastEatenAt) > Date.parse(dup.last_eaten_at)) {
+        dup.last_eaten_at = agg.lastEatenAt;
+      }
+      continue;
+    }
+
     suggestions.push({
       food,
       typical_grams: round1(median(agg.grams)),

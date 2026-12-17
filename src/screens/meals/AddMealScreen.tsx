@@ -233,7 +233,7 @@ export function AddMealScreen() {
     }
     setSaving(true);
     try {
-      await addMeal({
+      const saved = await addMeal({
         name: mealLabel,
         meal_type: mealType,
         items: items.map(({ food, grams }) => {
@@ -251,7 +251,7 @@ export function AddMealScreen() {
         }),
       });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      goHome();
+      goHome(saved.id);
       // Clear the draft after the sheet has slid away, so it doesn't flash empty.
       setTimeout(clear, 450);
     } catch (e) {
@@ -266,9 +266,13 @@ export function AddMealScreen() {
   };
 
   /** After logging: slide back down to Today (or wherever a dated log came from). */
-  const goHome = () => {
+  const goHome = (loggedMealId: string) => {
     if (route.params?.date && navigation.canGoBack()) navigation.goBack();
-    else navigation.navigate('MainTabs', { screen: 'Dashboard' });
+    else
+      navigation.navigate('MainTabs', {
+        screen: 'Dashboard',
+        params: { loggedMealId },
+      });
   };
 
   // Tray gives a small spring "bump" whenever the meal changes.
