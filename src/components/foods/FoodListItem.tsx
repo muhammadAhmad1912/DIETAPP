@@ -1,19 +1,13 @@
-import React, { useRef, useState, type RefObject } from 'react';
-import {
-  Modal,
-  Pressable,
-  StyleSheet,
-  View,
-  type HostInstance,
-} from 'react-native';
+import React from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
-  Easing,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import * as Haptics from 'expo-haptics';
 import { Minus, Plus, Star } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Hairline } from '@/components/ui/Hairline';
@@ -28,8 +22,6 @@ interface FoodListItemProps {
   onAdd?: () => void;
   onAdjust?: (delta: number) => void;
   onToggleFavorite?: () => void;
-  /** Destination for the fly-to-cart animation. */
-  cartRef?: RefObject<HostInstance | null>;
   rightLabel?: string;
   /** Optional muted line under the name (overrides default brand/kcal/serving). */
   detail?: string;
@@ -37,103 +29,38 @@ interface FoodListItemProps {
   onPress?: () => void;
 }
 
-const FLY_MS = 280;
-
 export function FoodListItem({
   food,
   quantity = 0,
   onAdd,
   onAdjust,
   onToggleFavorite,
-  cartRef,
   rightLabel,
   detail,
   onPress,
 }: FoodListItemProps) {
   const { colors } = useTheme();
-  const rowRef = useRef<HostInstance>(null);
-  const [flying, setFlying] = useState(false);
-  const [flyLabel, setFlyLabel] = useState(food.name);
-  const glow = useSharedValue(0);
-  const flyX = useSharedValue(0);
-  const flyY = useSharedValue(0);
-  const flyScale = useSharedValue(1);
-  const flyOpacity = useSharedValue(1);
+  const pop = useSharedValue(1);
 
-  const glowStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 + glow.value * 0.02 }],
-  }));
-
-  const flyStyle = useAnimatedStyle(() => ({
-    position: 'absolute',
-    left: flyX.value,
-    top: flyY.value,
-    opacity: flyOpacity.value,
-    transform: [{ scale: flyScale.value }],
-  }));
+  // Feedback stays on the row: the tile gives a quick springy pop.
+  const tileStyle = useAnimatedStyle(() => ({ transform: [{ scale: pop.value }] }));
 
   const pulseGlow = () => {
-    glow.value = withSequence(
-      withTiming(1, { duration: 110, easing: Easing.out(Easing.quad) }),
-      withTiming(0, { duration: 200, easing: Easing.inOut(Easing.quad) }),
+    pop.value = withSequence(
+      withTiming(1.14, { duration: 90 }),
+      withSpring(1, { damping: 9, stiffness: 260 }),
     );
   };
 
-  const finishAdd = () => {
-    setFlying(false);
-    onAdd?.();
-    if (!onAdd) onPress?.();
-  };
-
   const startAdd = () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    pulseGlow();
     if (quantity > 0) {
       onAdjust?.(1);
-      pulseGlow();
       return;
     }
-
-    pulseGlow();
-
-    const source = rowRef.current;
-    const cart = cartRef?.current;
-    if (!source || !cart) {
-      finishAdd();
-      return;
-    }
-
-    source.measureInWindow((sx, sy) => {
-      cart.measureInWindow((tx, ty, tw, th) => {
-        setFlyLabel(food.name);
-        setFlying(true);
-        flyX.value = sx;
-        flyY.value = sy;
-        flyScale.value = 1;
-        flyOpacity.value = 1;
-
-        const endX = tx + Math.max(tw / 2 - 70, 8);
-        const endY = ty + Math.max(th / 2 - 18, 4);
-
-        flyX.value = withTiming(endX, {
-          duration: FLY_MS,
-          easing: Easing.inOut(Easing.cubic),
-        });
-        flyY.value = withTiming(endY, {
-          duration: FLY_MS,
-          easing: Easing.inOut(Easing.cubic),
-        });
-        flyScale.value = withTiming(0.55, {
-          duration: FLY_MS,
-          easing: Easing.in(Easing.cubic),
-        });
-        flyOpacity.value = withTiming(
-          0,
-          { duration: FLY_MS, easing: Easing.in(Easing.quad) },
-          (finished) => {
-            if (finished) runOnJS(finishAdd)();
-          },
-        );
-      });
-    });
+    if (onAdd) onAdd();
+    else onPress?.();
   };
 
   const inMeal = quantity > 0;
@@ -143,9 +70,11 @@ export function FoodListItem({
 
   return (
     <>
-      <View ref={rowRef} collapsable={false}>
-        <Animated.View style={[styles.row, glowStyle]}>
-          <FoodTile food={food} />
+      <View>
+        <View style={styles.row}>
+          <Animated.View style={tileStyle}>
+            <FoodTile food={food} />
+          </Animated.View>
           <Pressable
             style={styles.main}
             onPress={inMeal ? undefined : startAdd}
@@ -221,20 +150,10 @@ export function FoodListItem({
               )}
             </Pressable>
           ) : null}
-        </Animated.View>
+        </View>
         <Hairline />
       </View>
 
-      <Modal visible={flying} transparent animationType="none">
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Animated.View style={[styles.flyCard, flyStyle, { backgroundColor: colors.ink }]}>
-            <FoodTile food={food} size={22} />
-            <AppText variant="labelM" color={colors.onInk} numberOfLines={1} style={{ flex: 1 }}>
-              {flyLabel}
-            </AppText>
-          </Animated.View>
-        </View>
-      </Modal>
     </>
   );
 }
@@ -275,13 +194,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stepValue: { minWidth: 28, textAlign: 'center' },
-  flyCard: {
-    width: 150,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
 });

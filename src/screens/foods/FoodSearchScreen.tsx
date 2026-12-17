@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View, type HostInstance } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen } from '@/components/ui/Screen';
@@ -43,7 +43,6 @@ export function FoodSearchScreen() {
   const [searchActive, setSearchActive] = useState(favoritesMode);
   const [results, setResults] = useState<Food[]>([]);
   const [suggestions, setSuggestions] = useState<FoodSuggestion[]>([]);
-  const cartRef = useRef<HostInstance>(null);
 
   useEffect(() => {
     if (favoritesMode) {
@@ -143,7 +142,6 @@ export function FoodSearchScreen() {
         food={food}
         detail={suggestionDetail(s)}
         quantity={getServingsForFood(food.id)}
-        cartRef={cartRef}
         onAdd={() =>
           selectForMeal
             ? onAddStay(food, s.typical_grams)
@@ -177,7 +175,6 @@ export function FoodSearchScreen() {
         key={food.id}
         food={flagged}
         quantity={getServingsForFood(food.id)}
-        cartRef={cartRef}
         onAdd={() => (selectForMeal ? onAddStay(food) : onSelect(food))}
         onAdjust={(delta) => adjustServingsByFoodId(food.id, delta)}
         onToggleFavorite={() => void toggleFavoriteFood(flagged)}
@@ -226,10 +223,6 @@ export function FoodSearchScreen() {
           />
         ) : null}
       </View>
-
-      {!favoritesMode ? (
-        <View ref={cartRef} collapsable={false} style={styles.cartAnchor} />
-      ) : null}
 
       {searchActive ? (
         query.trim() ? (
@@ -381,9 +374,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     paddingVertical: Spacing.xl,
-  },
-  cartAnchor: {
-    height: 1,
-    marginTop: Spacing.sm,
   },
 });

@@ -464,12 +464,38 @@ export const localRepo = {
       .sort((a, b) => Date.parse(a.logged_at) - Date.parse(b.logged_at));
   },
 
-  async removeWaterLog(id: string): Promise<void> {
+  /**
+   * Removes `amount_ml` from a day's water, newest entries first: whole
+   * entries are dropped, and the last one touched is trimmed if needed.
+   * Returns how much was actually removed (never below zero for the day).
+   */
+  async removeWaterAmount(dateKey: string, amount_ml: number): Promise<number> {
     const logs = await this.getWaterLogs();
+    const dayIds = logs
+      .filter((l) => toDateKey(l.logged_at) === dateKey)
+      .sort((a, b) => Date.parse(b.logged_at) - Date.parse(a.logged_at))
+      .map((l) => l.id);
+    let left = amount_ml;
+    const drop = new Set<string>();
+    const trimmed = new Map<string, number>();
+    for (const id of dayIds) {
+      if (left <= 0) break;
+      const log = logs.find((l) => l.id === id)!;
+      if (log.amount_ml <= left) {
+        drop.add(id);
+        left -= log.amount_ml;
+      } else {
+        trimmed.set(id, log.amount_ml - left);
+        left = 0;
+      }
+    }
     await cacheSet(
       StorageKeys.WATER_LOGS,
-      logs.filter((l) => l.id !== id),
+      logs
+        .filter((l) => !drop.has(l.id))
+        .map((l) => (trimmed.has(l.id) ? { ...l, amount_ml: trimmed.get(l.id)! } : l)),
     );
+    return amount_ml - left;
   },
 
   async getWaterForDate(dateKey: string): Promise<number> {

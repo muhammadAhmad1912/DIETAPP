@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -6,12 +6,24 @@ import {
   StyleSheet,
   TextInput,
   View,
-  type HostInstance,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import Animated, { FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  FadeOut,
+  LinearTransition,
+  ZoomIn,
+  ZoomOut,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import * as Haptics from 'expo-haptics';
 import { ChevronDown, Minus, Plus, ScanBarcode, Search, Sparkles, X } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -19,7 +31,6 @@ import { Hairline } from '@/components/ui/Hairline';
 import { IconButton } from '@/components/ui/IconButton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { SectionHeader } from '@/components/ui/SectionHeader';
-import { SuccessModal } from '@/components/ui/SuccessModal';
 import { PlannedMealPrompt, type PlannedMealChoice } from '@/components/ui/PlannedMealPrompt';
 import { FoodListItem } from '@/components/foods/FoodListItem';
 import { FoodTile, macroColor } from '@/components/foods/FoodTile';
@@ -73,7 +84,6 @@ export function AddMealScreen() {
     totals,
   } = useMealDraft();
 
-  const cartRef = useRef<HostInstance>(null);
   const planDate = route.params?.date ?? toDateKey();
 
   const [mealType, setMealType] = useState<MealType>(
@@ -84,7 +94,6 @@ export function AddMealScreen() {
   const [searchResults, setSearchResults] = useState<Food[]>([]);
   const [suggestions, setSuggestions] = useState<FoodSuggestion[]>([]);
   const [saving, setSaving] = useState(false);
-  const [showSuccess, setShowSuccess] = useState(false);
   const [trayOpen, setTrayOpen] = useState(false);
   const [plannedItems, setPlannedItems] = useState<PlannedFoodItem[]>([]);
   const [planPromptOpen, setPlanPromptOpen] = useState(false);
@@ -241,13 +250,13 @@ export function AddMealScreen() {
           };
         }),
       });
-      clear();
-      setSearchActive(false);
-      setQuery('');
-      setTrayOpen(false);
-      setShowSuccess(true);
-    } finally {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      goHome();
+      // Clear the draft after the sheet has slid away, so it doesn't flash empty.
+      setTimeout(clear, 450);
+    } catch (e) {
       setSaving(false);
+      throw e;
     }
   };
 
@@ -256,10 +265,23 @@ export function AddMealScreen() {
     else navigation.navigate('MainTabs');
   };
 
-  const closeSuccess = () => {
-    setShowSuccess(false);
-    close();
+  /** After logging: slide back down to Today (or wherever a dated log came from). */
+  const goHome = () => {
+    if (route.params?.date && navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('MainTabs', { screen: 'Dashboard' });
   };
+
+  // Tray gives a small spring "bump" whenever the meal changes.
+  const bump = useSharedValue(1);
+  const trayCount = items.reduce((n, r) => n + r.grams, 0);
+  useEffect(() => {
+    if (trayCount === 0) return;
+    bump.value = withSequence(
+      withTiming(1.035, { duration: 90 }),
+      withSpring(1, { damping: 10, stiffness: 280 }),
+    );
+  }, [trayCount, bump]);
+  const bumpStyle = useAnimatedStyle(() => ({ transform: [{ scale: bump.value }] }));
 
   const renderRow = (food: Food, opts: { detail?: string; grams?: number; key: string; clearQuery?: boolean }) => (
     <FoodListItem
@@ -267,7 +289,6 @@ export function AddMealScreen() {
       food={food}
       detail={opts.detail}
       quantity={getServingsForFood(food.id)}
-      cartRef={cartRef}
       onAdd={() => {
         addFood(food, opts.grams);
         if (opts.clearQuery) setQuery('');
@@ -548,25 +569,29 @@ export function AddMealScreen() {
             accessibilityRole="button"
             accessibilityLabel={trayOpen ? 'Hide meal items' : 'Show meal items'}
           >
-            <View ref={cartRef} collapsable={false} style={styles.stack}>
+            <View style={styles.stack}>
               {items.length === 0 ? (
                 <View style={[styles.stackEmpty, { borderColor: colors.border }]} />
               ) : (
-                items.slice(0, 3).map((row, i) => (
-                  <FoodTile
+                items.slice(-3).map((row, i) => (
+                  <Animated.View
                     key={row.key}
-                    food={row.food}
-                    size={38}
-                    radius={19}
-                    style={[
-                      styles.stackItem,
-                      { marginLeft: i === 0 ? 0 : -14, borderColor: colors.surface },
-                    ]}
-                  />
+                    entering={ZoomIn.springify().damping(13).stiffness(220)}
+                    exiting={ZoomOut.duration(140)}
+                    layout={LinearTransition.springify().damping(16)}
+                    style={{ marginLeft: i === 0 ? 0 : -14 }}
+                  >
+                    <FoodTile
+                      food={row.food}
+                      size={38}
+                      radius={19}
+                      style={[styles.stackItem, { borderColor: colors.surface }]}
+                    />
+                  </Animated.View>
                 ))
               )}
             </View>
-            <View style={{ flex: 1 }}>
+            <Animated.View style={[{ flex: 1 }, bumpStyle]}>
               <AppText variant="labelS" faint>
                 {mealLabel} · {items.length} item{items.length === 1 ? '' : 's'}
               </AppText>
@@ -582,7 +607,7 @@ export function AddMealScreen() {
                   />
                 ) : null}
               </View>
-            </View>
+            </Animated.View>
           </Pressable>
           <Button
             title={`Log ${mealLabel.toLowerCase()}`}
@@ -594,12 +619,6 @@ export function AddMealScreen() {
         </View>
       </Animated.View>
 
-      <SuccessModal
-        visible={showSuccess}
-        title={`${mealLabel} logged`}
-        message="Your calories and macros are updated."
-        onClose={closeSuccess}
-      />
       <PlannedMealPrompt
         visible={planPromptOpen && plannedItems.length > 0}
         mealLabel={mealLabel}

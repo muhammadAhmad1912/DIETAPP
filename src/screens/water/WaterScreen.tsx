@@ -28,7 +28,7 @@ const DAY_END = 23;
 export function WaterScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { profile, today, addWater, undoLastWater } = useAppData();
+  const { profile, today, addWater, removeWater } = useAppData();
   const [logs, setLogs] = useState<WaterLog[]>([]);
   const [preset, setPreset] = useState<number>(250);
   const [sloshKey, setSloshKey] = useState(0);
@@ -62,12 +62,13 @@ export function WaterScreen() {
     }
   };
 
-  const undo = async () => {
-    if (busy || logs.length === 0) return;
+  const subtract = async () => {
+    if (busy || total <= 0) return;
     setBusy(true);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setSloshKey((k) => k + 1);
     try {
-      await undoLastWater();
+      await removeWater(preset);
       await load();
     } finally {
       setBusy(false);
@@ -187,9 +188,9 @@ export function WaterScreen() {
             icon={Minus}
             tone="sunken"
             size={56}
-            accessibilityLabel="Undo last drink"
-            onPress={() => void undo()}
-            style={{ opacity: logs.length ? 1 : 0.4 }}
+            accessibilityLabel={`Remove ${preset} ml`}
+            onPress={() => void subtract()}
+            style={{ opacity: total > 0 ? 1 : 0.4 }}
           />
           <Button
             title={`Add ${preset} ml`}
