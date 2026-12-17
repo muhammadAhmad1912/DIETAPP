@@ -46,6 +46,7 @@ export const linking: LinkingOptions<RootStackParamList> = {
       Auth: 'auth',
       Onboarding: 'onboarding',
       Settings: 'settings',
+      Water: 'water',
       Favorites: 'favorites',
       CanIEatThis: 'can-i-eat',
       MealPlanner: 'meal-planner',

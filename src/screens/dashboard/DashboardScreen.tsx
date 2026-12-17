@@ -174,6 +174,7 @@ export function DashboardScreen() {
         currentMl={today.water_ml}
         goalMl={profile.water_goal_ml}
         onAdd={(ml) => void addWater(ml)}
+        onOpen={() => navigation.navigate('Water')}
       />
 
       <SectionHeader

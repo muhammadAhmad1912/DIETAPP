@@ -457,6 +457,21 @@ export const localRepo = {
     return log;
   },
 
+  async getWaterLogsForDate(dateKey: string): Promise<WaterLog[]> {
+    const logs = await this.getWaterLogs();
+    return logs
+      .filter((l) => toDateKey(l.logged_at) === dateKey)
+      .sort((a, b) => Date.parse(a.logged_at) - Date.parse(b.logged_at));
+  },
+
+  async removeWaterLog(id: string): Promise<void> {
+    const logs = await this.getWaterLogs();
+    await cacheSet(
+      StorageKeys.WATER_LOGS,
+      logs.filter((l) => l.id !== id),
+    );
+  },
+
   async getWaterForDate(dateKey: string): Promise<number> {
     const logs = await this.getWaterLogs();
     return logs

@@ -23,6 +23,7 @@ import { FavoritesScreen } from '@/screens/foods/FavoritesScreen';
 import { CanIEatThisScreen } from '@/screens/foods/CanIEatThisScreen';
 import { MealPlannerScreen } from '@/screens/meals/MealPlannerScreen';
 import { GroceryListScreen } from '@/screens/meals/GroceryListScreen';
+import { WaterScreen } from '@/screens/water/WaterScreen';
 import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppData } from '@/contexts/AppDataContext';
@@ -114,7 +115,7 @@ export function RootNavigator() {
             <Stack.Screen
               name="AddMeal"
               component={AddMealScreen}
-              options={{ title: 'Add meal', animation: 'fade_from_bottom' }}
+              options={{ headerShown: false, animation: 'slide_from_bottom' }}
             />
             <Stack.Screen
               name="FoodSearch"
@@ -144,6 +145,11 @@ export function RootNavigator() {
               name="QuickAdd"
               component={QuickAddScreen}
               options={{ headerShown: false, animation: 'fade' }}
+            />
+            <Stack.Screen
+              name="Water"
+              component={WaterScreen}
+              options={{ headerShown: false, animation: 'slide_from_right' }}
             />
             <Stack.Screen
               name="Settings"

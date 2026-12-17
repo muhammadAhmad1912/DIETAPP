@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,12 +17,12 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
-import { MealTypeSheet } from '@/components/ui/MealTypeSheet';
 import { PressableScale } from '@/components/ui/PressableScale';
+import { nextMealType } from '@/components/today/MealList';
+import { useAppData } from '@/contexts/AppDataContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Motion } from '@/theme/tokens';
 import type { MainTabParamList } from '@/types/navigation';
-import type { MealType } from '@/types/models';
 
 type TabName = keyof MainTabParamList;
 
@@ -42,7 +42,7 @@ export const TAB_BAR_HEIGHT = 58;
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const [logOpen, setLogOpen] = useState(false);
+  const { today } = useAppData();
   const parent = navigation.getParent();
   const activeName = state.routes[state.index]?.name as TabName | undefined;
 
@@ -87,7 +87,9 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel="Log food"
-            onPress={() => setLogOpen(true)}
+            onPress={() =>
+              parent?.navigate('AddMeal', { mealType: nextMealType(today?.meals ?? []) })
+            }
             style={[styles.logBtn, { backgroundColor: colors.ink }]}
           >
             <Plus size={26} color={colors.lime} strokeWidth={2.4} />
@@ -95,21 +97,6 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
         </View>
         {RIGHT.map(renderTab)}
       </View>
-
-      <MealTypeSheet
-        visible={logOpen}
-        onClose={() => setLogOpen(false)}
-        title="Log food"
-        subtitle="Pick a meal, or scan a barcode"
-        onSelectMeal={(mealType: MealType) => {
-          setLogOpen(false);
-          parent?.navigate('AddMeal', { mealType });
-        }}
-        onScanBarcode={() => {
-          setLogOpen(false);
-          parent?.navigate('BarcodeScanner', { mode: 'meal' });
-        }}
-      />
     </>
   );
 }

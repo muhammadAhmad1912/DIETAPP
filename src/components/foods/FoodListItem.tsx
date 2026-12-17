@@ -14,10 +14,11 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import { Minus, Plus, Star } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
-import { Icon, Icons } from '@/components/ui/Icon';
+import { Hairline } from '@/components/ui/Hairline';
+import { FoodTile } from '@/components/foods/FoodTile';
 import { useTheme } from '@/contexts/ThemeContext';
-import { Radius, Spacing } from '@/theme/tokens';
 import type { Food } from '@/types/models';
 
 interface FoodListItemProps {
@@ -45,7 +46,7 @@ export function FoodListItem({
   onAdjust,
   onToggleFavorite,
   cartRef,
-  rightLabel = '+ Add',
+  rightLabel,
   detail,
   onPress,
 }: FoodListItemProps) {
@@ -60,10 +61,7 @@ export function FoodListItem({
   const flyOpacity = useSharedValue(1);
 
   const glowStyle = useAnimatedStyle(() => ({
-    shadowOpacity: 0.12 + glow.value * 0.5,
-    borderColor: glow.value > 0.05 ? colors.primary : colors.border,
-    borderWidth: StyleSheet.hairlineWidth + glow.value * 1.8,
-    transform: [{ scale: 1 + glow.value * 0.015 }],
+    transform: [{ scale: 1 + glow.value * 0.02 }],
   }));
 
   const flyStyle = useAnimatedStyle(() => ({
@@ -139,62 +137,58 @@ export function FoodListItem({
   };
 
   const inMeal = quantity > 0;
+  const kcalLine =
+    detail ??
+    `${food.brand ? `${food.brand} · ` : ''}${Math.round(food.calories)} kcal · ${food.serving_size_g} g`;
 
   return (
     <>
       <View ref={rowRef} collapsable={false}>
-        <Animated.View
-          style={[
-            styles.row,
-            glowStyle,
-            {
-              backgroundColor: inMeal ? colors.primaryMuted : colors.surface,
-              shadowColor: colors.primary,
-            },
-          ]}
-        >
-          <View style={[styles.icon, { backgroundColor: colors.cardCalories }]}>
-            <Icon name={Icons.calories} size={18} color={colors.primary} />
-          </View>
+        <Animated.View style={[styles.row, glowStyle]}>
+          <FoodTile food={food} />
           <Pressable
             style={styles.main}
             onPress={inMeal ? undefined : startAdd}
             disabled={inMeal}
+            accessibilityRole="button"
+            accessibilityLabel={inMeal ? food.name : `Add ${food.name}`}
           >
-            <AppText variant="bodyBold" numberOfLines={1}>
+            <AppText variant="bodyL" numberOfLines={1}>
               {food.name}
             </AppText>
-            <AppText variant="caption" muted numberOfLines={1}>
-              {detail ??
-                `${food.brand ? `${food.brand} · ` : ''}${Math.round(food.calories)} kcal · ${food.serving_size_g}g`}
+            <AppText variant="labelS" faint numberOfLines={1}>
+              {kcalLine}
             </AppText>
           </Pressable>
           {onToggleFavorite ? (
             <Pressable
               onPress={onToggleFavorite}
               hitSlop={12}
-              accessibilityLabel="Toggle favorite"
+              accessibilityRole="button"
+              accessibilityLabel={food.is_favorite ? 'Remove from favorites' : 'Add to favorites'}
             >
-              <Icon
-                name={food.is_favorite ? Icons.star : Icons.starOutline}
-                size={20}
-                color={food.is_favorite ? colors.primary : colors.textSecondary}
+              <Star
+                size={19}
+                strokeWidth={1.9}
+                color={food.is_favorite ? colors.carbs : colors.textTertiary}
+                fill={food.is_favorite ? colors.carbs : 'transparent'}
               />
             </Pressable>
           ) : null}
           {inMeal && onAdjust ? (
-            <View style={styles.stepper}>
+            <View style={[styles.stepper, { backgroundColor: colors.lime }]}>
               <Pressable
                 onPress={() => {
                   onAdjust(-1);
                   pulseGlow();
                 }}
-                style={[styles.stepBtn, { backgroundColor: colors.surface }]}
+                style={styles.stepBtn}
                 hitSlop={6}
+                accessibilityLabel={`Less ${food.name}`}
               >
-                <Icon name={Icons.remove} size={16} color={colors.text} />
+                <Minus size={16} color={colors.onLime} strokeWidth={2.4} />
               </Pressable>
-              <AppText variant="bodyBold" style={styles.stepValue}>
+              <AppText variant="labelM" color={colors.onLime} tabular style={styles.stepValue}>
                 {quantity % 1 === 0 ? quantity : quantity.toFixed(1)}×
               </AppText>
               <Pressable
@@ -202,48 +196,40 @@ export function FoodListItem({
                   onAdjust(1);
                   pulseGlow();
                 }}
-                style={[styles.stepBtn, { backgroundColor: colors.primary }]}
+                style={styles.stepBtn}
                 hitSlop={6}
+                accessibilityLabel={`More ${food.name}`}
               >
-                <Icon name={Icons.add} size={16} color={colors.textInverse} />
+                <Plus size={16} color={colors.onLime} strokeWidth={2.4} />
               </Pressable>
             </View>
           ) : onAdd || onPress ? (
             <Pressable
               onPress={startAdd}
-              style={[styles.addPill, { backgroundColor: colors.primaryMuted }]}
+              style={[
+                rightLabel ? styles.addPill : styles.addRound,
+                { backgroundColor: colors.surface },
+              ]}
               hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Add ${food.name}`}
             >
-              <AppText
-                variant="caption"
-                style={{ color: colors.primary, fontWeight: '700' }}
-              >
-                {rightLabel}
-              </AppText>
+              {rightLabel ? (
+                <AppText variant="labelM">{rightLabel}</AppText>
+              ) : (
+                <Plus size={18} color={colors.text} strokeWidth={2.2} />
+              )}
             </Pressable>
           ) : null}
         </Animated.View>
+        <Hairline />
       </View>
 
       <Modal visible={flying} transparent animationType="none">
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <Animated.View
-            style={[
-              styles.flyCard,
-              flyStyle,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.primary,
-                shadowColor: colors.primary,
-              },
-            ]}
-          >
-            <Icon name={Icons.calories} size={14} color={colors.primary} />
-            <AppText
-              variant="caption"
-              numberOfLines={1}
-              style={{ flex: 1, fontWeight: '700' }}
-            >
+          <Animated.View style={[styles.flyCard, flyStyle, { backgroundColor: colors.ink }]}>
+            <FoodTile food={food} size={22} />
+            <AppText variant="labelM" color={colors.onInk} numberOfLines={1} style={{ flex: 1 }}>
               {flyLabel}
             </AppText>
           </Animated.View>
@@ -257,56 +243,45 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
-    padding: Spacing.md,
-    borderRadius: Radius.md,
-    marginBottom: Spacing.sm,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 0,
+    gap: 14,
+    paddingVertical: 12,
   },
-  icon: {
-    width: 40,
-    height: 40,
-    borderRadius: Radius.sm,
+  main: { flex: 1, gap: 2 },
+  addRound: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  main: { flex: 1, gap: 2 },
   addPill: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
+    paddingHorizontal: 14,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    borderRadius: 18,
+    height: 36,
+    paddingHorizontal: 2,
   },
   stepBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: Radius.full,
+    width: 32,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepValue: {
-    minWidth: 32,
-    textAlign: 'center',
-    fontSize: 14,
-  },
+  stepValue: { minWidth: 28, textAlign: 'center' },
   flyCard: {
-    width: 140,
+    width: 150,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: Radius.md,
-    borderWidth: 1.5,
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
+    gap: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 999,
   },
 });

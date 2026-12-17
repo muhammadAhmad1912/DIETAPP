@@ -52,6 +52,8 @@ interface AppDataContextValue {
   }) => Promise<MealWithItems>;
   deleteMeal: (mealId: string) => Promise<void>;
   addWater: (amount?: number) => Promise<void>;
+  /** Removes today's most recent water entry. Returns false if there was none. */
+  undoLastWater: () => Promise<boolean>;
   addWeight: (kg: number, notes?: string) => Promise<void>;
   toggleFavorite: (foodId: string) => Promise<void>;
   /** Favorite/unfavorite any food (upserts inventory-sourced foods into the catalog first). */
@@ -132,6 +134,15 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     },
     [refresh],
   );
+
+  const undoLastWater = useCallback(async () => {
+    const logs = await localRepo.getWaterLogsForDate(toDateKey());
+    const last = logs[logs.length - 1];
+    if (!last) return false;
+    await localRepo.removeWaterLog(last.id);
+    await refresh();
+    return true;
+  }, [refresh]);
 
   const addWeight = useCallback(
     async (kg: number, notes?: string) => {
@@ -244,6 +255,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       addMeal,
       deleteMeal,
       addWater,
+      undoLastWater,
       addWeight,
       toggleFavorite,
       toggleFavoriteFood,
@@ -267,6 +279,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       addMeal,
       deleteMeal,
       addWater,
+      undoLastWater,
       addWeight,
       toggleFavorite,
       toggleFavoriteFood,

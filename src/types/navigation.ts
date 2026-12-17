@@ -19,6 +19,7 @@ export type RootStackParamList = {
   DayDetail: { date: string };
   QuickAdd: { foodId?: string; barcode?: string } | undefined;
   Settings: undefined;
+  Water: undefined;
   Favorites: undefined;
   CanIEatThis: { foodId?: string; barcode?: string } | undefined;
   MealPlanner: undefined;
