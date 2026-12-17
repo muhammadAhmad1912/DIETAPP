@@ -8,7 +8,7 @@ import {
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { format, parseISO } from 'date-fns';
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react-native';
+import { ArrowDownRight, ArrowUpRight, Minus, Plus } from 'lucide-react-native';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Hairline } from '@/components/ui/Hairline';
@@ -110,28 +110,38 @@ export function TrendsScreen() {
         </Pressable>
       </View>
 
-      {/* Consistency */}
-      <HudPanel label="Consistency · last 5 weeks" readout={data ? `STREAK ${data.streak}D` : undefined}>
+      {/* Streak */}
+      <SectionHeader title="Streak" size="l" style={styles.firstSection} />
+      <View style={styles.bigRow}>
+        <AppText variant="displayL" tabular>
+          {data ? data.streak : '—'}
+        </AppText>
+        <AppText variant="body" muted>
+          {data?.streak === 1 ? 'day in a row' : 'days in a row'}
+        </AppText>
+      </View>
+      <AppText variant="labelM" muted style={styles.subline}>
+        {data
+          ? `Best ever ${data.longestStreak} ${data.longestStreak === 1 ? 'day' : 'days'} · logged ${data.heatLogged} of the last 35 days`
+          : ' '}
+      </AppText>
+      <HudPanel label="Last 5 weeks">
         <ConsistencyGrid cells={data?.heatmap ?? []} />
       </HudPanel>
 
+      {/* Average intake */}
+      <SectionHeader title="Average intake" size="l" meta={rangeLabel} style={styles.section} />
       <Segmented
         options={TREND_RANGES.map((r) => ({ value: r.value, label: r.label }))}
         value={range}
         onChange={setRange}
-        style={styles.segmented}
       />
-
-      {/* Average intake + calories */}
       <View style={styles.headline}>
-        <AppText variant="overline" muted>
-          Average intake · {rangeLabel}
-        </AppText>
         <View style={styles.bigRow}>
-          <AppText variant="displayL" tabular>
+          <AppText variant="displayXL" tabular>
             {data && data.daysLogged ? Math.round(data.avgCalories).toLocaleString() : '—'}
           </AppText>
-          <AppText variant="body" muted>
+          <AppText variant="bodyL" muted>
             kcal / day
           </AppText>
         </View>
@@ -196,7 +206,7 @@ export function TrendsScreen() {
       </AppText>
 
       {/* Macro balance — list left, pie right */}
-      <SectionHeader title="Macro balance" meta="avg per logged day" style={styles.section} />
+      <SectionHeader title="Macro balance" size="l" meta="avg per logged day" style={styles.section} />
       <View style={styles.macroRow}>
         <View style={styles.macroList}>
           {[
@@ -232,7 +242,8 @@ export function TrendsScreen() {
       {/* Weight */}
       <SectionHeader
         title="Weight"
-        action={{ label: 'Log weight', onPress: () => navigation.navigate('Weight') }}
+        size="l"
+        action={{ label: 'Log weight', icon: Plus, pill: true, onPress: () => navigation.navigate('Weight') }}
         style={styles.section}
       />
       <View style={styles.bigRow}>
@@ -268,7 +279,7 @@ export function TrendsScreen() {
       {/* Most eaten */}
       {data && data.topFoods.length > 0 ? (
         <>
-          <SectionHeader title="Most eaten" meta={rangeLabel} style={styles.section} />
+          <SectionHeader title="Most eaten" size="l" meta={rangeLabel} style={styles.section} />
           {data.topFoods.map((f, i) => (
             <View key={f.name}>
               {i > 0 ? <Hairline /> : null}
@@ -308,7 +319,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: Spacing.md,
   },
-  segmented: { marginTop: Spacing.xl },
+  firstSection: { marginTop: Spacing.md, marginBottom: Spacing.sm },
+  subline: { marginTop: 2, marginBottom: Spacing.md },
   headline: { marginTop: Spacing.lg, marginBottom: Spacing.lg, gap: 4 },
   bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   chip: {
@@ -332,7 +344,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 0 },
   },
   hint: { marginTop: 8 },
-  section: { marginTop: Spacing.xl + 8, marginBottom: Spacing.md },
+  section: { marginTop: Spacing.xxl, marginBottom: Spacing.md },
   macroRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg },
   macroList: { flex: 1, gap: 14 },
   macroItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },

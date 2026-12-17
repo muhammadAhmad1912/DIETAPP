@@ -61,6 +61,10 @@ export type Trends = {
   heatmap: HeatCell[];
   topFoods: TopFood[];
   streak: number;
+  /** Longest run of consecutive logged days, all time. */
+  longestStreak: number;
+  /** Logged days in the last 35 (heatmap window). */
+  heatLogged: number;
 };
 
 const EMPTY: Day = { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, meals: 0 };
@@ -173,6 +177,15 @@ export async function getTrends(range: TrendRange, goals: Goals | null): Promise
     heatmap.push({ date: k, level: onTargetLevel(dayOf(k).calories, goals?.calorie_goal) });
   }
 
+  let longestStreak = 0;
+  let run = 0;
+  let prevDay: string | null = null;
+  for (const k of [...days.keys()].filter((k) => days.get(k)!.meals > 0).sort()) {
+    run = prevDay && toDateKey(addDays(parseISO(prevDay), 1)) === k ? run + 1 : 1;
+    longestStreak = Math.max(longestStreak, run);
+    prevDay = k;
+  }
+
   // Top foods in range.
   const start = keys[0]!;
   const foodMap = new Map<string, TopFood>();
@@ -219,5 +232,7 @@ export async function getTrends(range: TrendRange, goals: Goals | null): Promise
       .sort((a, b) => b.times - a.times || b.calories - a.calories)
       .slice(0, 6),
     streak: await computeCurrentStreak(),
+    longestStreak,
+    heatLogged: heatmap.filter((c) => c.level > 0).length,
   };
 }
