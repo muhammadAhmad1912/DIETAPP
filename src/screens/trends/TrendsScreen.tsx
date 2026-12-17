@@ -1,0 +1,350 @@
+import React, { useCallback, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import {
+  useFocusEffect,
+  useNavigation,
+  type CompositeNavigationProp,
+} from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { format, parseISO } from 'date-fns';
+import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react-native';
+import { Screen } from '@/components/ui/Screen';
+import { AppText } from '@/components/ui/AppText';
+import { Hairline } from '@/components/ui/Hairline';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { Segmented } from '@/components/ui/Segmented';
+import { FoodTile } from '@/components/foods/FoodTile';
+import { Hud, HudPanel } from '@/components/charts/hud';
+import { NeonBarChart } from '@/components/charts/NeonBarChart';
+import { NeonLineChart } from '@/components/charts/NeonLineChart';
+import { ConsistencyGrid } from '@/components/charts/ConsistencyGrid';
+import { useAppData } from '@/contexts/AppDataContext';
+import { useTheme } from '@/contexts/ThemeContext';
+import { TREND_RANGES, getTrends, type TrendRange, type Trends } from '@/services/analytics/trends';
+import { Spacing } from '@/theme/tokens';
+import type { MainTabParamList, RootStackParamList } from '@/types/navigation';
+import { analyzeWeightTrend, buildWeightSeries } from '@/utils/weightTrend';
+
+type TrendsNav = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList, 'Progress'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
+
+const PERIOD_WORD: Record<TrendRange, string> = {
+  week: 'last week',
+  month: 'last month',
+  quarter: 'previous 3 months',
+  year: 'previous year',
+};
+
+/** Trends — replaces Progress + History with charts over a chosen range. */
+export function TrendsScreen() {
+  const { colors } = useTheme();
+  const navigation = useNavigation<TrendsNav>();
+  const { goals, weightLogs, profile } = useAppData();
+  const [range, setRange] = useState<TrendRange>('week');
+  const [data, setData] = useState<Trends | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void getTrends(range, goals).then((t) => {
+        if (active) setData(t);
+      });
+      return () => {
+        active = false;
+      };
+    }, [range, goals]),
+  );
+
+  const weight = useMemo(() => {
+    const all = buildWeightSeries(weightLogs, 400);
+    const inRange = data ? all.filter((p) => p.date >= data.startDate) : all;
+    const series = inRange.length >= 2 ? inRange : all.slice(-10);
+    const trend = analyzeWeightTrend(series);
+    return { series, trend };
+  }, [weightLogs, data]);
+
+  const rangeLabel = data
+    ? `${format(parseISO(data.startDate), 'd MMM')} – ${format(parseISO(data.endDate), 'd MMM')}`
+    : '';
+
+  const delta =
+    data && data.prevAvgCalories && data.avgCalories
+      ? Math.round(((data.avgCalories - data.prevAvgCalories) / data.prevAvgCalories) * 100)
+      : null;
+
+  const macroKcal = data
+    ? {
+        p: data.macros.protein_g * 4,
+        c: data.macros.carbs_g * 4,
+        f: data.macros.fat_g * 9,
+      }
+    : { p: 0, c: 0, f: 0 };
+  const macroTotal = macroKcal.p + macroKcal.c + macroKcal.f;
+
+  const trendColor =
+    weight.trend?.direction === 'down'
+      ? colors.success
+      : weight.trend?.direction === 'up'
+        ? colors.warning
+        : colors.textSecondary;
+
+  return (
+    <Screen scroll>
+      <View style={styles.titleRow}>
+        <AppText variant="titleL" accessibilityRole="header">
+          Trends
+        </AppText>
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={12}
+          onPress={() => navigation.navigate('History')}
+        >
+          <AppText variant="labelM" color={colors.primary}>
+            Daily log
+          </AppText>
+        </Pressable>
+      </View>
+
+      <Segmented
+        options={TREND_RANGES.map((r) => ({ value: r.value, label: r.label }))}
+        value={range}
+        onChange={setRange}
+      />
+
+      {/* Headline */}
+      <View style={styles.headline}>
+        <AppText variant="overline" muted>
+          Average intake · {rangeLabel}
+        </AppText>
+        <View style={styles.bigRow}>
+          <AppText variant="displayL" tabular>
+            {data && data.daysLogged ? Math.round(data.avgCalories).toLocaleString() : '—'}
+          </AppText>
+          <AppText variant="body" muted>
+            kcal / day
+          </AppText>
+        </View>
+        {data ? (
+          <View style={[styles.chip, { backgroundColor: colors.surface }]}>
+            {delta != null ? (
+              <>
+                {delta > 1 ? (
+                  <ArrowUpRight size={14} color={colors.warning} strokeWidth={2.4} />
+                ) : delta < -1 ? (
+                  <ArrowDownRight size={14} color={colors.success} strokeWidth={2.4} />
+                ) : (
+                  <Minus size={14} color={colors.textSecondary} strokeWidth={2.4} />
+                )}
+                <AppText variant="labelS" muted tabular>
+                  {Math.abs(delta)}% vs {PERIOD_WORD[range]} ·{' '}
+                </AppText>
+              </>
+            ) : null}
+            <AppText variant="labelS" muted tabular>
+              on target {data.daysOnTarget} of {data.daysInRange} days
+            </AppText>
+          </View>
+        ) : null}
+      </View>
+
+      {/* Calories */}
+      <HudPanel
+        label="Calories"
+        readout={data && data.daysLogged ? `${data.daysLogged}/${data.daysInRange} DAYS LOGGED` : undefined}
+      >
+        <NeonBarChart
+          bars={(data?.buckets ?? []).map((b) => ({
+            key: b.key,
+            label: b.label,
+            title:
+              range === 'week' || range === 'month'
+                ? b.title
+                : `${b.title} · avg of ${b.loggedDays} day${b.loggedDays === 1 ? '' : 's'}`,
+            value: b.calories,
+            isCurrent: b.isCurrent,
+          }))}
+          goal={goals?.calorie_goal}
+          height={210}
+        />
+        <View style={styles.legend}>
+          {[
+            { c: Hud.lime, l: 'Within goal' },
+            { c: Hud.ember, l: 'Over goal' },
+            { c: Hud.ice, l: range === 'week' || range === 'month' ? 'Today' : 'Current' },
+          ].map((x) => (
+            <View key={x.l} style={styles.legendItem}>
+              <View style={[styles.legendDot, { backgroundColor: x.c, shadowColor: x.c }]} />
+              <AppText variant="labelS" color={Hud.dim}>
+                {x.l}
+              </AppText>
+            </View>
+          ))}
+        </View>
+      </HudPanel>
+      <AppText variant="labelS" faint style={styles.hint}>
+        Drag across the chart to read each {range === 'quarter' ? 'week' : range === 'year' ? 'month' : 'day'}.
+      </AppText>
+
+      {/* Macro balance */}
+      <SectionHeader title="Macro balance" meta="avg per logged day" style={styles.section} />
+      <View style={styles.split}>
+        {macroTotal > 0 ? (
+          [
+            { k: macroKcal.p, c: colors.protein },
+            { k: macroKcal.c, c: colors.carbs },
+            { k: macroKcal.f, c: colors.fat },
+          ].map((m, i) => (
+            <View key={i} style={[styles.splitSeg, { flex: Math.max(0.02, m.k / macroTotal), backgroundColor: m.c }]} />
+          ))
+        ) : (
+          <View style={[styles.splitSeg, { flex: 1, backgroundColor: colors.surfaceMuted }]} />
+        )}
+      </View>
+      <View style={styles.macroCols}>
+        {[
+          { l: 'Protein', g: data?.macros.protein_g ?? 0, k: macroKcal.p, c: colors.protein },
+          { l: 'Carbs', g: data?.macros.carbs_g ?? 0, k: macroKcal.c, c: colors.carbs },
+          { l: 'Fat', g: data?.macros.fat_g ?? 0, k: macroKcal.f, c: colors.fat },
+        ].map((m) => (
+          <View key={m.l} style={{ gap: 2 }}>
+            <View style={styles.legendItem}>
+              <View style={[styles.dot, { backgroundColor: m.c }]} />
+              <AppText variant="labelM" muted>
+                {m.l}
+              </AppText>
+            </View>
+            <AppText variant="number" tabular>
+              {Math.round(m.g)} g
+            </AppText>
+            <AppText variant="labelS" faint tabular>
+              {macroTotal ? Math.round((m.k / macroTotal) * 100) : 0}% of kcal
+            </AppText>
+          </View>
+        ))}
+      </View>
+
+      {/* Weight */}
+      <SectionHeader
+        title="Weight"
+        action={{ label: 'Log weight', onPress: () => navigation.navigate('Weight') }}
+        style={styles.section}
+      />
+      <View style={styles.bigRow}>
+        <AppText variant="displayL" tabular>
+          {profile ? profile.weight_kg.toFixed(1) : '—'}
+        </AppText>
+        <AppText variant="body" muted>
+          kg
+        </AppText>
+      </View>
+      {weight.trend ? (
+        <AppText variant="labelM" color={trendColor} style={{ marginBottom: Spacing.md }}>
+          {weight.trend.label} · {weight.trend.detail}
+        </AppText>
+      ) : (
+        <View style={{ height: Spacing.md }} />
+      )}
+      <HudPanel
+        label="Weight trend"
+        readout={weight.trend ? `NEXT WK ${weight.trend.predictedNextWeekKg.toFixed(1)} KG` : undefined}
+      >
+        <NeonLineChart
+          points={weight.series}
+          forecast={
+            weight.trend
+              ? { date: weight.trend.forecastDate, value: weight.trend.predictedNextWeekKg }
+              : null
+          }
+          emptyLabel="Log two weigh-ins to see your trend"
+        />
+      </HudPanel>
+
+      {/* Consistency */}
+      <SectionHeader title="Consistency" meta="last 5 weeks" style={styles.section} />
+      <HudPanel
+        label="Logging grid"
+        readout={data ? `STREAK ${data.streak}D` : undefined}
+      >
+        <ConsistencyGrid cells={data?.heatmap ?? []} />
+      </HudPanel>
+
+      {/* Most eaten */}
+      {data && data.topFoods.length > 0 ? (
+        <>
+          <SectionHeader title="Most eaten" meta={rangeLabel} style={styles.section} />
+          {data.topFoods.map((f, i) => (
+            <View key={f.name}>
+              {i > 0 ? <Hairline /> : null}
+              <View style={styles.foodRow}>
+                <FoodTile
+                  food={{
+                    name: f.name,
+                    protein_g: f.protein_g,
+                    carbs_g: f.carbs_g,
+                    fat_g: f.fat_g,
+                  }}
+                />
+                <View style={{ flex: 1 }}>
+                  <AppText variant="bodyL" numberOfLines={1}>
+                    {f.name}
+                  </AppText>
+                  <AppText variant="labelS" faint tabular>
+                    avg {Math.round(f.calories / f.times)} kcal · {Math.round(f.protein_g / f.times)} g protein
+                  </AppText>
+                </View>
+                <AppText variant="number" tabular>
+                  ×{f.times}
+                </AppText>
+              </View>
+            </View>
+          ))}
+        </>
+      ) : null}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
+  },
+  headline: { marginTop: Spacing.xl, marginBottom: Spacing.lg, gap: 4 },
+  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  chip: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginTop: 6,
+  },
+  legend: { flexDirection: 'row', gap: 16, marginTop: 12 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legendDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    shadowOpacity: 0.9,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  hint: { marginTop: 8 },
+  section: { marginTop: Spacing.xl + 8, marginBottom: Spacing.md },
+  split: { flexDirection: 'row', gap: 3, height: 14 },
+  splitSeg: { borderRadius: 7 },
+  macroCols: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 14,
+  },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  foodRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
+});

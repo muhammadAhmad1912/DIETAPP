@@ -24,6 +24,7 @@ import { CanIEatThisScreen } from '@/screens/foods/CanIEatThisScreen';
 import { MealPlannerScreen } from '@/screens/meals/MealPlannerScreen';
 import { GroceryListScreen } from '@/screens/meals/GroceryListScreen';
 import { WaterScreen } from '@/screens/water/WaterScreen';
+import { WeightTrackerScreen } from '@/screens/weight/WeightTrackerScreen';
 import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppData } from '@/contexts/AppDataContext';
@@ -145,6 +146,11 @@ export function RootNavigator() {
               name="QuickAdd"
               component={QuickAddScreen}
               options={{ headerShown: false, animation: 'fade' }}
+            />
+            <Stack.Screen
+              name="Weight"
+              component={WeightTrackerScreen}
+              options={{ headerShown: false, animation: 'slide_from_right' }}
             />
             <Stack.Screen
               name="Water"

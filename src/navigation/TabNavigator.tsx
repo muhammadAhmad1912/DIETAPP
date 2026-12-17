@@ -2,8 +2,7 @@ import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { DashboardScreen } from '@/screens/dashboard/DashboardScreen';
 import { DailyHistoryScreen } from '@/screens/history/DailyHistoryScreen';
-import { ProgressScreen } from '@/screens/progress/ProgressScreen';
-import { WeightTrackerScreen } from '@/screens/weight/WeightTrackerScreen';
+import { TrendsScreen } from '@/screens/trends/TrendsScreen';
 import { InventoryScreen } from '@/screens/inventory/InventoryScreen';
 import { YouScreen } from '@/screens/you/YouScreen';
 import { TabBar } from '@/navigation/TabBar';
@@ -20,15 +19,10 @@ export function TabNavigator() {
       }}
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} />
-      <Tab.Screen name="Progress" component={ProgressScreen} />
+      <Tab.Screen name="Progress" component={TrendsScreen} />
       <Tab.Screen
         name="History"
         component={DailyHistoryScreen}
-        options={{ tabBarButton: () => null }}
-      />
-      <Tab.Screen
-        name="Weight"
-        component={WeightTrackerScreen}
         options={{ tabBarButton: () => null }}
       />
       <Tab.Screen

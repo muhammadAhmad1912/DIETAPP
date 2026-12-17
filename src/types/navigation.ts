@@ -22,6 +22,7 @@ export type RootStackParamList = {
   QuickAdd: { foodId?: string; barcode?: string } | undefined;
   Settings: undefined;
   Water: undefined;
+  Weight: undefined;
   Favorites: undefined;
   CanIEatThis: { foodId?: string; barcode?: string } | undefined;
   MealPlanner: undefined;
@@ -35,7 +36,6 @@ export type MainTabParamList = {
   Dashboard: { loggedMealId?: string } | undefined;
   History: undefined;
   Progress: undefined;
-  Weight: undefined;
   Inventory: undefined;
   More: undefined;
 };

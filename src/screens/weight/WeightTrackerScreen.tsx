@@ -1,274 +1,267 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, FlatList, StyleSheet, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import Animated, { FadeIn, FadeOut, LinearTransition, Easing } from 'react-native-reanimated';
 import { format } from 'date-fns';
-import { Screen } from '@/components/ui/Screen';
+import { ChevronLeft, Trash2 } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
-import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { Icon, Icons } from '@/components/ui/Icon';
-import { LineChart } from '@/components/charts/LineChart';
+import { Hairline } from '@/components/ui/Hairline';
+import { IconButton } from '@/components/ui/IconButton';
+import { SectionHeader } from '@/components/ui/SectionHeader';
+import { HudPanel } from '@/components/charts/hud';
+import { NeonLineChart } from '@/components/charts/NeonLineChart';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { Radius, Spacing } from '@/theme/tokens';
+import { localRepo } from '@/services/local/repository';
+import { Fonts, Gutter, Spacing } from '@/theme/tokens';
 import { toDateKey } from '@/utils/dates';
 import {
   analyzeWeightTrend,
   buildWeightSeries,
   DUPLICATE_WEIGHT_TODAY,
 } from '@/utils/weightTrend';
-import { localRepo } from '@/services/local/repository';
 
+const SMOOTH = LinearTransition.duration(240).easing(Easing.out(Easing.cubic));
+
+/** Weight — scrollable, with the neon trend, a weigh-in field and history. */
 export function WeightTrackerScreen() {
   const { colors } = useTheme();
+  const navigation = useNavigation();
   const { profile, weightLogs, addWeight, refresh } = useAppData();
-  const [weight, setWeight] = useState(
-    profile ? String(profile.weight_kg) : '',
-  );
+  const [weight, setWeight] = useState(profile ? String(profile.weight_kg) : '');
   const [saving, setSaving] = useState(false);
-  const [infoMessage, setInfoMessage] = useState<string | null>(null);
-  const [infoTone, setInfoTone] = useState<'success' | 'info'>('info');
-
-  const series = useMemo(
-    () => buildWeightSeries(weightLogs, 20),
-    [weightLogs],
+  const [message, setMessage] = useState<{ text: string; tone: 'success' | 'info' | 'error' } | null>(
+    null,
   );
+
+  const series = useMemo(() => buildWeightSeries(weightLogs, 30), [weightLogs]);
   const trend = useMemo(() => analyzeWeightTrend(series), [series]);
-
-  const alreadyLoggedToday = weightLogs.some(
-    (w) => toDateKey(w.logged_at) === toDateKey(),
-  );
-
-  const todayLog = weightLogs.find(
-    (w) => toDateKey(w.logged_at) === toDateKey(),
-  );
-
-  const forecast =
-    trend != null
-      ? {
-          date: trend.forecastDate,
-          value: trend.predictedNextWeekKg,
-        }
-      : null;
+  const todayLog = weightLogs.find((w) => toDateKey(w.logged_at) === toDateKey());
 
   const trendColor =
     trend?.direction === 'down'
       ? colors.success
       : trend?.direction === 'up'
         ? colors.warning
-        : colors.primary;
+        : colors.textSecondary;
 
   const save = async () => {
-    const value = Number(weight);
+    const value = Number(weight.replace(',', '.'));
     if (!value || value <= 0) {
-      Alert.alert('Enter a valid weight');
+      setMessage({ text: 'Enter a valid weight, e.g. 75.2', tone: 'error' });
       return;
     }
-
-    if (alreadyLoggedToday) {
-      setInfoTone('info');
-      setInfoMessage(DUPLICATE_WEIGHT_TODAY);
+    if (todayLog) {
+      setMessage({ text: DUPLICATE_WEIGHT_TODAY, tone: 'info' });
       return;
     }
-
     setSaving(true);
-    setInfoMessage(null);
+    setMessage(null);
     try {
       await addWeight(value);
-      setInfoTone('success');
-      setInfoMessage('Morning weight saved. Great job staying consistent!');
+      setMessage({ text: 'Morning weight saved. Nice consistency.', tone: 'success' });
     } catch (e) {
-      const message =
-        e instanceof Error ? e.message : 'Could not save weight right now.';
-      setInfoTone('info');
-      setInfoMessage(message);
+      setMessage({
+        text: e instanceof Error ? e.message : 'Could not save weight right now.',
+        tone: 'error',
+      });
     } finally {
       setSaving(false);
     }
   };
 
+  const remove = async (id: string) => {
+    await localRepo.deleteWeightLog(id);
+    await refresh();
+    setMessage(null);
+  };
+
   return (
-    <Screen>
-      <View style={styles.header}>
-        <View>
-          <AppText variant="title">Weight</AppText>
-          <AppText muted>
-            Current: {profile?.weight_kg.toFixed(1)} kg
-          </AppText>
-        </View>
-        <Icon name={Icons.weight} size={28} color={colors.primary} />
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+      <View style={styles.topBar}>
+        <IconButton icon={ChevronLeft} accessibilityLabel="Back" onPress={() => navigation.goBack()} />
+        <AppText variant="bodyL" accessibilityRole="header">
+          Weight
+        </AppText>
+        <View style={{ width: 44 }} />
       </View>
 
-      {trend ? (
-        <View style={styles.insightRow}>
-          <Card tint={colors.cardCalories} style={styles.insightCard}>
-            <AppText variant="caption" muted>
-              Trend
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.bigRow}>
+            <AppText variant="displayXL" tabular>
+              {profile ? profile.weight_kg.toFixed(1) : '—'}
             </AppText>
-            <AppText
-              variant="bodyBold"
-              style={{ color: trendColor, marginTop: 2 }}
-            >
-              {trend.label}
+            <AppText variant="bodyL" muted>
+              kg
             </AppText>
-            <AppText variant="caption" muted style={{ marginTop: 2 }}>
-              {trend.detail}
-            </AppText>
-          </Card>
-          <Card tint={colors.cardCalories} style={styles.insightCard}>
-            <AppText variant="caption" muted>
-              Next week
-            </AppText>
-            <AppText
-              variant="bodyBold"
-              style={{ color: colors.primary, marginTop: 2 }}
-            >
-              {trend.predictedNextWeekKg.toFixed(1)} kg
-            </AppText>
-            <AppText variant="caption" muted style={{ marginTop: 2 }}>
-              Projected from your recent pace
-            </AppText>
-          </Card>
-        </View>
-      ) : (
-        <Card tint={colors.cardCalories} style={styles.hintCard}>
-          <AppText muted>
-            Log weight on a couple of days to unlock your trend and next-week
-            projection.
+          </View>
+          <AppText variant="labelM" color={trendColor}>
+            {trend ? `${trend.label} · ${trend.detail}` : 'Log a couple of days to see your trend'}
           </AppText>
-        </Card>
-      )}
 
-      <Card tint={colors.cardCalories} style={{ marginTop: Spacing.sm }}>
-        <View style={styles.chartHead}>
-          <AppText variant="subtitle">Weight trend</AppText>
-          {forecast ? (
-            <AppText variant="caption" muted>
-              Dashed = next week
-            </AppText>
-          ) : null}
-        </View>
-        <LineChart
-          data={series}
-          color={colors.primary}
-          unit=" kg"
-          forecast={forecast}
-          emptyLabel="Add at least two weigh-ins to see your chart"
-        />
-      </Card>
-
-      <View style={{ marginTop: Spacing.md, gap: Spacing.sm }}>
-        <Input
-          label="Morning weigh-in"
-          placeholder="e.g. 75.2"
-          value={weight}
-          onChangeText={(t) => {
-            setWeight(t);
-            if (!alreadyLoggedToday) setInfoMessage(null);
-          }}
-          keyboardType="decimal-pad"
-          suffix="kg"
-          editable={!alreadyLoggedToday}
-        />
-        {alreadyLoggedToday ? (
-          <Card tint={colors.primaryMuted} style={styles.infoCard}>
-            <AppText style={{ color: colors.primary, fontWeight: '600' }}>
-              {todayLog
-                ? `Today's weigh-in is already saved at ${todayLog.weight_kg.toFixed(1)} kg. Come back tomorrow for your next check-in.`
-                : DUPLICATE_WEIGHT_TODAY}
-            </AppText>
-          </Card>
-        ) : infoMessage ? (
-          <Card
-            tint={
-              infoTone === 'success' ? colors.cardCalories : colors.primaryMuted
-            }
-            style={styles.infoCard}
+          <HudPanel
+            label="Last 30 weigh-ins"
+            readout={trend ? `NEXT WK ${trend.predictedNextWeekKg.toFixed(1)} KG` : undefined}
+            style={{ marginTop: Spacing.lg }}
           >
-            <AppText style={{ color: colors.primary, fontWeight: '600' }}>
-              {infoMessage}
-            </AppText>
-          </Card>
-        ) : null}
-        <Button
-          title={alreadyLoggedToday ? 'Already logged today' : 'Save weight'}
-          onPress={save}
-          loading={saving}
-          disabled={alreadyLoggedToday}
-        />
-      </View>
+            <NeonLineChart
+              points={series}
+              forecast={
+                trend ? { date: trend.forecastDate, value: trend.predictedNextWeekKg } : null
+              }
+              height={170}
+              emptyLabel="Add at least two weigh-ins to see your chart"
+            />
+          </HudPanel>
 
-      <AppText variant="subtitle" style={{ marginTop: Spacing.lg }}>
-        History
-      </AppText>
-      <FlatList
-        data={weightLogs}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingBottom: Spacing.xxl }}
-        renderItem={({ item }) => (
-          <View style={[styles.row, { borderBottomColor: colors.border }]}>
-            <View>
-              <AppText variant="bodyBold">{item.weight_kg.toFixed(1)} kg</AppText>
-              <AppText variant="caption" muted>
-                {format(new Date(item.logged_at), 'PPp')}
+          <SectionHeader
+            title="Morning weigh-in"
+            meta={todayLog ? 'done today' : undefined}
+            style={styles.section}
+          />
+          <View style={styles.entry}>
+            <View style={[styles.field, { backgroundColor: colors.surface }]}>
+              <TextInput
+                value={weight}
+                onChangeText={(t) => {
+                  setWeight(t);
+                  setMessage(null);
+                }}
+                keyboardType="decimal-pad"
+                placeholder="75.2"
+                placeholderTextColor={colors.textTertiary}
+                editable={!todayLog}
+                accessibilityLabel="Weight in kilograms"
+                style={[styles.input, { color: todayLog ? colors.textTertiary : colors.text }]}
+              />
+              <AppText variant="bodyStrong" faint>
+                kg
               </AppText>
             </View>
             <Button
-              title="Delete"
-              variant="ghost"
-              onPress={() => {
-                Alert.alert('Delete entry?', undefined, [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Delete',
-                    style: 'destructive',
-                    onPress: async () => {
-                      await localRepo.deleteWeightLog(item.id);
-                      await refresh();
-                      setInfoMessage(null);
-                    },
-                  },
-                ]);
-              }}
+              title={todayLog ? 'Saved' : 'Save'}
+              variant="accent"
+              onPress={save}
+              loading={saving}
+              disabled={Boolean(todayLog)}
+              style={{ paddingHorizontal: 28 }}
             />
           </View>
-        )}
-      />
-    </Screen>
+          {todayLog || message ? (
+            <Animated.View entering={FadeIn.duration(180)}>
+              <AppText
+                variant="labelM"
+                color={
+                  message?.tone === 'error'
+                    ? colors.danger
+                    : message?.tone === 'success'
+                      ? colors.success
+                      : colors.textSecondary
+                }
+                style={{ marginTop: 10 }}
+              >
+                {message?.text ??
+                  `Today's weigh-in is saved at ${todayLog!.weight_kg.toFixed(1)} kg. See you tomorrow.`}
+              </AppText>
+            </Animated.View>
+          ) : null}
+
+          <SectionHeader
+            title="History"
+            meta={weightLogs.length ? `${weightLogs.length} entries` : undefined}
+            style={styles.section}
+          />
+          {weightLogs.length === 0 ? (
+            <AppText variant="labelM" faint>
+              Your weigh-ins will appear here.
+            </AppText>
+          ) : (
+            weightLogs.map((item, i) => {
+              const prev = weightLogs[i + 1];
+              const diff = prev ? item.weight_kg - prev.weight_kg : null;
+              return (
+                <Animated.View key={item.id} layout={SMOOTH} exiting={FadeOut.duration(160)}>
+                  {i > 0 ? <Hairline /> : null}
+                  <View style={styles.row}>
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="bodyL" tabular>
+                        {item.weight_kg.toFixed(1)} kg
+                      </AppText>
+                      <AppText variant="labelS" faint>
+                        {format(new Date(item.logged_at), 'EEE d MMM · HH:mm')}
+                      </AppText>
+                    </View>
+                    {diff != null && Math.abs(diff) >= 0.05 ? (
+                      <AppText
+                        variant="labelM"
+                        tabular
+                        color={diff < 0 ? colors.success : colors.warning}
+                      >
+                        {diff > 0 ? '+' : '−'}
+                        {Math.abs(diff).toFixed(1)}
+                      </AppText>
+                    ) : null}
+                    <Pressable
+                      onPress={() => void remove(item.id)}
+                      hitSlop={10}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete ${item.weight_kg.toFixed(1)} kg entry`}
+                      style={styles.trash}
+                    >
+                      <Trash2 size={17} color={colors.textTertiary} strokeWidth={1.9} />
+                    </Pressable>
+                  </View>
+                </Animated.View>
+              );
+            })
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
+  safe: { flex: 1 },
+  topBar: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.md,
+    justifyContent: 'space-between',
+    paddingHorizontal: Gutter,
+    paddingTop: Spacing.xs,
   },
-  insightRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  insightCard: {
+  scroll: { paddingHorizontal: Gutter, paddingTop: Spacing.md, paddingBottom: Spacing.xxl },
+  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  section: { marginTop: Spacing.xl, marginBottom: Spacing.md },
+  entry: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  field: {
     flex: 1,
-    borderRadius: Radius.md,
-    paddingVertical: Spacing.sm,
-  },
-  hintCard: {
-    paddingVertical: Spacing.sm,
-  },
-  chartHead: {
+    height: 56,
+    borderRadius: 28,
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    marginBottom: Spacing.xs,
-  },
-  infoCard: { paddingVertical: Spacing.sm },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: Spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 20,
+    gap: 8,
   },
+  input: { flex: 1, fontFamily: Fonts.display, fontSize: 22, paddingVertical: 0 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
+  trash: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
 });
