@@ -12,7 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { format, parseISO } from 'date-fns';
 import { AppText } from '@/components/ui/AppText';
-import { Hud } from '@/components/charts/hud';
+import { useHud } from '@/components/charts/hud';
 import { Fonts } from '@/theme/tokens';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
@@ -57,9 +57,11 @@ export function NeonLineChart({
   forecast,
   height = 150,
   unit = 'kg',
-  color = Hud.lime,
+  color: colorProp,
   emptyLabel = 'Not enough data yet',
 }: NeonLineChartProps) {
+  const hud = useHud();
+  const color = colorProp ?? hud.violet;
   const [width, setWidth] = useState(0);
   const reduceMotion = useReducedMotion();
   const draw = useSharedValue(0);
@@ -133,7 +135,7 @@ export function NeonLineChart({
     >
       {!geo ? (
         <View style={styles.empty}>
-          <AppText variant="labelM" color={Hud.dim}>
+          <AppText variant="labelM" color={hud.dim}>
             {emptyLabel}
           </AppText>
         </View>
@@ -145,6 +147,10 @@ export function NeonLineChart({
                 <Stop offset="0" stopColor={color} stopOpacity={0.32} />
                 <Stop offset="1" stopColor={color} stopOpacity={0} />
               </LinearGradient>
+              <LinearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
+                <Stop offset="0" stopColor={colorProp ?? hud.ice} />
+                <Stop offset="1" stopColor={color} />
+              </LinearGradient>
             </Defs>
             {[0, 0.5, 1].map((t) => (
               <Line
@@ -153,16 +159,16 @@ export function NeonLineChart({
                 x2={width}
                 y1={PAD_TOP + geo.plotH * t}
                 y2={PAD_TOP + geo.plotH * t}
-                stroke={Hud.grid}
+                stroke={hud.grid}
               />
             ))}
             <Path d={geo.area} fill="url(#wake)" />
             {/* layered strokes fake a glow */}
-            <Path d={geo.line} stroke={color} strokeOpacity={0.1} strokeWidth={10} fill="none" strokeLinecap="round" />
-            <Path d={geo.line} stroke={color} strokeOpacity={0.22} strokeWidth={5} fill="none" strokeLinecap="round" />
+            <Path d={geo.line} stroke="url(#lineGrad)" strokeOpacity={hud.glow} strokeWidth={10} fill="none" strokeLinecap="round" />
+            <Path d={geo.line} stroke="url(#lineGrad)" strokeOpacity={hud.glow * 2} strokeWidth={5} fill="none" strokeLinecap="round" />
             <AnimatedPath
               d={geo.line}
-              stroke={color}
+              stroke="url(#lineGrad)"
               strokeWidth={2.2}
               fill="none"
               strokeLinecap="round"
@@ -194,7 +200,7 @@ export function NeonLineChart({
                   key={up ? 'max' : 'min'}
                   x={Math.min(width - 30, Math.max(18, geo.pts[i]!.x))}
                   y={up ? geo.pts[i]!.y - 9 : geo.pts[i]!.y + 16}
-                  fill={Hud.dim}
+                  fill={hud.dim}
                   fontSize={9}
                   fontFamily={Fonts.semibold}
                   textAnchor="middle"
@@ -203,14 +209,14 @@ export function NeonLineChart({
                 </SvgText>
               ) : null,
             )}
-            <Circle cx={geo.last.x} cy={geo.last.y} r={4.5} fill={Hud.panel} stroke={color} strokeWidth={2.2} />
-            <SvgText x={PAD_X} y={height - 4} fill={Hud.dim} fontSize={9} fontFamily={Fonts.semibold}>
+            <Circle cx={geo.last.x} cy={geo.last.y} r={4.5} fill={hud.panel} stroke={color} strokeWidth={2.2} />
+            <SvgText x={PAD_X} y={height - 4} fill={hud.dim} fontSize={9} fontFamily={Fonts.semibold}>
               {format(parseISO(points[0]!.date), 'd MMM').toUpperCase()}
             </SvgText>
             <SvgText
               x={width - PAD_X}
               y={height - 4}
-              fill={Hud.dim}
+              fill={hud.dim}
               fontSize={9}
               fontFamily={Fonts.semibold}
               textAnchor="end"
@@ -226,7 +232,7 @@ export function NeonLineChart({
               pulseStyle,
             ]}
           />
-          <AppText variant="labelS" color={Hud.dim} style={styles.unit}>
+          <AppText variant="labelS" color={hud.dim} style={styles.unit}>
             {unit}
           </AppText>
         </>

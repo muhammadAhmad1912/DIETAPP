@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import {
   useFocusEffect,
   useNavigation,
@@ -10,10 +10,9 @@ import {
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { format } from 'date-fns';
-import { Flame, Scale, Sparkles } from 'lucide-react-native';
+import { ChevronRight, Droplet, Flame, Scale, Sparkles } from 'lucide-react-native';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
-import { IconButton } from '@/components/ui/IconButton';
 import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { WeekStrip, type WeekDay } from '@/components/today/WeekStrip';
@@ -68,8 +67,16 @@ export function DashboardScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation<DashboardNav>();
   const route = useRoute<RouteProp<MainTabParamList, 'Dashboard'>>();
-  const { today, goals, profile, addWater, deleteMeal, selectedDate, setSelectedDate } =
-    useAppData();
+  const {
+    today,
+    goals,
+    profile,
+    weightLogs,
+    addWater,
+    deleteMeal,
+    selectedDate,
+    setSelectedDate,
+  } = useAppData();
   const [logged, setLogged] = useState<{ id: string; title: string; detail: string } | null>(
     null,
   );
@@ -139,6 +146,7 @@ export function DashboardScreen() {
   }
 
   const next = nextMealType(today.meals);
+  const weighedToday = weightLogs.some((w) => toDateKey(w.logged_at) === todayKey);
   const insight = insightFor(today, goals, next);
 
   return (
@@ -153,11 +161,45 @@ export function DashboardScreen() {
               {greeting()}
             </AppText>
           </View>
-          <IconButton
-            icon={Scale}
-            accessibilityLabel="Log weight"
+          <Pressable
             onPress={() => navigation.navigate('Weight')}
-          />
+            accessibilityRole="button"
+            accessibilityLabel={weighedToday ? `Weight ${profile.weight_kg.toFixed(1)} kilograms. Open weight` : 'Log weight'}
+            style={({ pressed }) => [
+              styles.weightPill,
+              { backgroundColor: colors.surface, opacity: pressed ? 0.7 : 1 },
+            ]}
+          >
+            <Scale size={16} color={colors.protein} strokeWidth={2.2} />
+            <View>
+              <AppText variant="labelS" faint>
+                {weighedToday ? 'Weight' : 'Log weight'}
+              </AppText>
+              <AppText variant="labelM" tabular>
+                {profile.weight_kg.toFixed(1)} kg
+              </AppText>
+            </View>
+          </Pressable>
+        </View>
+
+        <View style={styles.streakHead}>
+          <AppText variant="titleM" accessibilityRole="header">
+            Streak
+          </AppText>
+          <View style={styles.streakCount}>
+            <Flame
+              size={18}
+              color={streak > 0 ? colors.calories : colors.textTertiary}
+              fill={streak > 0 ? colors.calories : 'transparent'}
+              strokeWidth={2}
+            />
+            <AppText variant="number" tabular color={streak > 0 ? colors.calories : colors.textTertiary}>
+              {streak}
+            </AppText>
+            <AppText variant="labelM" muted>
+              {streak === 1 ? 'day' : 'days'}
+            </AppText>
+          </View>
         </View>
 
         {weekDays.length > 0 ? (
@@ -170,13 +212,6 @@ export function DashboardScreen() {
             />
           </View>
         ) : null}
-
-        <View style={styles.streak}>
-          <Flame size={15} color={colors.calories} strokeWidth={2} />
-          <AppText variant="labelM" muted>
-            {streak >= 2 ? `${streak}-day logging streak` : 'Log a meal to start a streak'}
-          </AppText>
-        </View>
 
         <View style={styles.hero}>
           <CalorieHero
@@ -194,7 +229,23 @@ export function DashboardScreen() {
           ]}
         />
 
-        <SectionHeader title="Water" style={styles.sectionGap} />
+        <Pressable
+          onPress={() => navigation.navigate('Water')}
+          accessibilityRole="button"
+          accessibilityLabel="Water. Open details"
+          style={[styles.waterHead, styles.sectionGap]}
+        >
+          <View style={[styles.waterBadge, { backgroundColor: colors.water }]}>
+            <Droplet size={15} color="#FFFFFF" fill="#FFFFFF" strokeWidth={2} />
+          </View>
+          <AppText variant="titleM" accessibilityRole="header" style={{ flex: 1 }}>
+            Water
+          </AppText>
+          <AppText variant="labelM" color={colors.water}>
+            Details
+          </AppText>
+          <ChevronRight size={16} color={colors.water} strokeWidth={2.2} />
+        </Pressable>
         <WaterVessel
           currentMl={today.water_ml}
           goalMl={profile.water_goal_ml}
@@ -242,12 +293,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.md,
   },
-  week: { marginTop: Spacing.lg },
-  streak: {
+  weightPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: Spacing.md,
+    gap: 8,
+    height: 44,
+    paddingLeft: 12,
+    paddingRight: 16,
+    borderRadius: 22,
+  },
+  streakHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: Spacing.xl,
+  },
+  streakCount: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  week: { marginTop: Spacing.md },
+  waterHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  waterBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   hero: { marginTop: Spacing.xl, marginBottom: Spacing.xl },
   sectionGap: { marginTop: Spacing.xl + 4, marginBottom: Spacing.md },

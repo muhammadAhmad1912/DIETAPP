@@ -15,7 +15,8 @@ import { Hairline } from '@/components/ui/Hairline';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Segmented } from '@/components/ui/Segmented';
 import { FoodTile } from '@/components/foods/FoodTile';
-import { Hud, HudPanel } from '@/components/charts/hud';
+import { HudPanel, useHud } from '@/components/charts/hud';
+import { MacroDonut } from '@/components/charts/MacroDonut';
 import { NeonBarChart } from '@/components/charts/NeonBarChart';
 import { NeonLineChart } from '@/components/charts/NeonLineChart';
 import { ConsistencyGrid } from '@/components/charts/ConsistencyGrid';
@@ -41,6 +42,7 @@ const PERIOD_WORD: Record<TrendRange, string> = {
 /** Trends — replaces Progress + History with charts over a chosen range. */
 export function TrendsScreen() {
   const { colors } = useTheme();
+  const hud = useHud();
   const navigation = useNavigation<TrendsNav>();
   const { goals, weightLogs, profile } = useAppData();
   const [range, setRange] = useState<TrendRange>('week');
@@ -108,13 +110,19 @@ export function TrendsScreen() {
         </Pressable>
       </View>
 
+      {/* Consistency */}
+      <HudPanel label="Consistency · last 5 weeks" readout={data ? `STREAK ${data.streak}D` : undefined}>
+        <ConsistencyGrid cells={data?.heatmap ?? []} />
+      </HudPanel>
+
       <Segmented
         options={TREND_RANGES.map((r) => ({ value: r.value, label: r.label }))}
         value={range}
         onChange={setRange}
+        style={styles.segmented}
       />
 
-      {/* Headline */}
+      {/* Average intake + calories */}
       <View style={styles.headline}>
         <AppText variant="overline" muted>
           Average intake · {rangeLabel}
@@ -150,7 +158,6 @@ export function TrendsScreen() {
         ) : null}
       </View>
 
-      {/* Calories */}
       <HudPanel
         label="Calories"
         readout={data && data.daysLogged ? `${data.daysLogged}/${data.daysInRange} DAYS LOGGED` : undefined}
@@ -171,13 +178,13 @@ export function TrendsScreen() {
         />
         <View style={styles.legend}>
           {[
-            { c: Hud.lime, l: 'Within goal' },
-            { c: Hud.ember, l: 'Over goal' },
-            { c: Hud.ice, l: range === 'week' || range === 'month' ? 'Today' : 'Current' },
+            { c: hud.lime, l: 'Within goal' },
+            { c: hud.ember, l: 'Over goal' },
+            { c: hud.ice, l: range === 'week' || range === 'month' ? 'Today' : 'Current' },
           ].map((x) => (
             <View key={x.l} style={styles.legendItem}>
               <View style={[styles.legendDot, { backgroundColor: x.c, shadowColor: x.c }]} />
-              <AppText variant="labelS" color={Hud.dim}>
+              <AppText variant="labelS" color={hud.dim}>
                 {x.l}
               </AppText>
             </View>
@@ -188,42 +195,38 @@ export function TrendsScreen() {
         Drag across the chart to read each {range === 'quarter' ? 'week' : range === 'year' ? 'month' : 'day'}.
       </AppText>
 
-      {/* Macro balance */}
+      {/* Macro balance — list left, pie right */}
       <SectionHeader title="Macro balance" meta="avg per logged day" style={styles.section} />
-      <View style={styles.split}>
-        {macroTotal > 0 ? (
-          [
-            { k: macroKcal.p, c: colors.protein },
-            { k: macroKcal.c, c: colors.carbs },
-            { k: macroKcal.f, c: colors.fat },
-          ].map((m, i) => (
-            <View key={i} style={[styles.splitSeg, { flex: Math.max(0.02, m.k / macroTotal), backgroundColor: m.c }]} />
-          ))
-        ) : (
-          <View style={[styles.splitSeg, { flex: 1, backgroundColor: colors.surfaceMuted }]} />
-        )}
-      </View>
-      <View style={styles.macroCols}>
-        {[
-          { l: 'Protein', g: data?.macros.protein_g ?? 0, k: macroKcal.p, c: colors.protein },
-          { l: 'Carbs', g: data?.macros.carbs_g ?? 0, k: macroKcal.c, c: colors.carbs },
-          { l: 'Fat', g: data?.macros.fat_g ?? 0, k: macroKcal.f, c: colors.fat },
-        ].map((m) => (
-          <View key={m.l} style={{ gap: 2 }}>
-            <View style={styles.legendItem}>
+      <View style={styles.macroRow}>
+        <View style={styles.macroList}>
+          {[
+            { l: 'Protein', g: data?.macros.protein_g ?? 0, k: macroKcal.p, c: colors.protein },
+            { l: 'Carbs', g: data?.macros.carbs_g ?? 0, k: macroKcal.c, c: colors.carbs },
+            { l: 'Fat', g: data?.macros.fat_g ?? 0, k: macroKcal.f, c: colors.fat },
+          ].map((m) => (
+            <View key={m.l} style={styles.macroItem}>
               <View style={[styles.dot, { backgroundColor: m.c }]} />
-              <AppText variant="labelM" muted>
+              <AppText variant="labelM" muted style={{ flex: 1 }}>
                 {m.l}
               </AppText>
+              <AppText variant="bodyStrong" tabular>
+                {Math.round(m.g)} g
+              </AppText>
+              <AppText variant="labelS" faint tabular style={styles.pct}>
+                {macroTotal ? Math.round((m.k / macroTotal) * 100) : 0}%
+              </AppText>
             </View>
-            <AppText variant="number" tabular>
-              {Math.round(m.g)} g
-            </AppText>
-            <AppText variant="labelS" faint tabular>
-              {macroTotal ? Math.round((m.k / macroTotal) * 100) : 0}% of kcal
-            </AppText>
-          </View>
-        ))}
+          ))}
+        </View>
+        <MacroDonut
+          slices={[
+            { value: macroKcal.p, color: colors.protein },
+            { value: macroKcal.c, color: colors.carbs },
+            { value: macroKcal.f, color: colors.fat },
+          ]}
+          centerLabel={macroTotal ? Math.round(macroTotal).toLocaleString() : '—'}
+          centerSub="kcal"
+        />
       </View>
 
       {/* Weight */}
@@ -260,15 +263,6 @@ export function TrendsScreen() {
           }
           emptyLabel="Log two weigh-ins to see your trend"
         />
-      </HudPanel>
-
-      {/* Consistency */}
-      <SectionHeader title="Consistency" meta="last 5 weeks" style={styles.section} />
-      <HudPanel
-        label="Logging grid"
-        readout={data ? `STREAK ${data.streak}D` : undefined}
-      >
-        <ConsistencyGrid cells={data?.heatmap ?? []} />
       </HudPanel>
 
       {/* Most eaten */}
@@ -314,7 +308,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: Spacing.md,
   },
-  headline: { marginTop: Spacing.xl, marginBottom: Spacing.lg, gap: 4 },
+  segmented: { marginTop: Spacing.xl },
+  headline: { marginTop: Spacing.lg, marginBottom: Spacing.lg, gap: 4 },
   bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   chip: {
     alignSelf: 'flex-start',
@@ -338,13 +333,10 @@ const styles = StyleSheet.create({
   },
   hint: { marginTop: 8 },
   section: { marginTop: Spacing.xl + 8, marginBottom: Spacing.md },
-  split: { flexDirection: 'row', gap: 3, height: 14 },
-  splitSeg: { borderRadius: 7 },
-  macroCols: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 14,
-  },
+  macroRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg },
+  macroList: { flex: 1, gap: 14 },
+  macroItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pct: { width: 34, textAlign: 'right' },
   dot: { width: 8, height: 8, borderRadius: 4 },
   foodRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
 });

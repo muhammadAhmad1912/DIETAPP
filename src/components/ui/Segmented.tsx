@@ -1,5 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -14,10 +21,11 @@ interface SegmentedProps<T extends string> {
   options: Array<{ value: T; label: string }>;
   value: T;
   onChange: (value: T) => void;
+  style?: StyleProp<ViewStyle>;
 }
 
 /** Pill segmented control with a sliding thumb (eased, no bounce). */
-export function Segmented<T extends string>({ options, value, onChange }: SegmentedProps<T>) {
+export function Segmented<T extends string>({ options, value, onChange, style }: SegmentedProps<T>) {
   const { colors } = useTheme();
   const [w, setW] = useState(0);
   const index = Math.max(0, options.findIndex((o) => o.value === value));
@@ -34,7 +42,7 @@ export function Segmented<T extends string>({ options, value, onChange }: Segmen
     <View
       accessibilityRole="tablist"
       onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}
-      style={[styles.track, { backgroundColor: colors.surfaceMuted }]}
+      style={[styles.track, { backgroundColor: colors.surfaceMuted }, style]}
     >
       {segW > 0 ? (
         <Animated.View

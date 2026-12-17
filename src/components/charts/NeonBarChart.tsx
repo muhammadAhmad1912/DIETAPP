@@ -11,7 +11,7 @@ import Animated, {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import * as Haptics from 'expo-haptics';
 import { AppText } from '@/components/ui/AppText';
-import { Hud } from '@/components/charts/hud';
+import { useHud, type HudPalette } from '@/components/charts/hud';
 import { Fonts } from '@/theme/tokens';
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
@@ -36,6 +36,7 @@ const TOP_PAD = 34; // room for the scrub readout
 
 /** Neon bar chart: gradient bars with glowing caps, goal line, scrub-to-read. */
 export function NeonBarChart({ bars, goal, height = 190, unit = 'kcal' }: NeonBarChartProps) {
+  const hud = useHud();
   const [width, setWidth] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const rise = useSharedValue(0);
@@ -96,9 +97,9 @@ export function NeonBarChart({ bars, goal, height = 190, unit = 'kcal' }: NeonBa
               <Defs>
                 {(['lime', 'ember', 'ice'] as const).map((k) => (
                   <LinearGradient key={k} id={`bar-${k}`} x1="0" y1="0" x2="0" y2="1">
-                    <Stop offset="0" stopColor={Hud[`${k}Hot`]} stopOpacity={1} />
-                    <Stop offset="0.45" stopColor={Hud[k]} stopOpacity={0.85} />
-                    <Stop offset="1" stopColor={Hud[k]} stopOpacity={0.06} />
+                    <Stop offset="0" stopColor={hud[`${k}Hot`]} stopOpacity={1} />
+                    <Stop offset="0.45" stopColor={hud[k]} stopOpacity={0.85} />
+                    <Stop offset="1" stopColor={hud[k]} stopOpacity={0.06} />
                   </LinearGradient>
                 ))}
               </Defs>
@@ -111,7 +112,7 @@ export function NeonBarChart({ bars, goal, height = 190, unit = 'kcal' }: NeonBa
                   x2={width}
                   y1={TOP_PAD + plotH * (1 - t)}
                   y2={TOP_PAD + plotH * (1 - t)}
-                  stroke={Hud.grid}
+                  stroke={hud.grid}
                   strokeWidth={1}
                 />
               ))}
@@ -120,7 +121,7 @@ export function NeonBarChart({ bars, goal, height = 190, unit = 'kcal' }: NeonBa
                 x2={width}
                 y1={TOP_PAD + plotH}
                 y2={TOP_PAD + plotH}
-                stroke="rgba(255,255,255,0.16)"
+                stroke={hud.baseline}
                 strokeWidth={1}
               />
 
@@ -138,6 +139,7 @@ export function NeonBarChart({ bars, goal, height = 190, unit = 'kcal' }: NeonBa
                     tone={tone}
                     dim={selected != null && selected !== i}
                     empty={b.value <= 0}
+                    hud={hud}
                   />
                 );
               })}
@@ -149,7 +151,7 @@ export function NeonBarChart({ bars, goal, height = 190, unit = 'kcal' }: NeonBa
                     x2={width}
                     y1={goalY}
                     y2={goalY}
-                    stroke={Hud.lime}
+                    stroke={hud.lime}
                     strokeOpacity={0.75}
                     strokeWidth={1.2}
                     strokeDasharray="2 5"
@@ -157,7 +159,7 @@ export function NeonBarChart({ bars, goal, height = 190, unit = 'kcal' }: NeonBa
                   <SvgText
                     x={width}
                     y={goalY - 6}
-                    fill={Hud.lime}
+                    fill={hud.lime}
                     fontSize={9}
                     fontFamily={Fonts.bold}
                     letterSpacing={1}
@@ -174,7 +176,7 @@ export function NeonBarChart({ bars, goal, height = 190, unit = 'kcal' }: NeonBa
                   x2={selX}
                   y1={TOP_PAD - 4}
                   y2={TOP_PAD + plotH}
-                  stroke="rgba(255,255,255,0.45)"
+                  stroke={hud.dim}
                   strokeWidth={1}
                   strokeDasharray="3 3"
                 />
@@ -186,7 +188,7 @@ export function NeonBarChart({ bars, goal, height = 190, unit = 'kcal' }: NeonBa
                     key={`l-${b.key}`}
                     x={i * slot + slot / 2}
                     y={height - 6}
-                    fill={b.isCurrent || selected === i ? Hud.text : Hud.dim}
+                    fill={b.isCurrent || selected === i ? hud.text : hud.dim}
                     fontSize={10}
                     fontFamily={Fonts.semibold}
                     textAnchor="middle"
@@ -203,13 +205,14 @@ export function NeonBarChart({ bars, goal, height = 190, unit = 'kcal' }: NeonBa
               pointerEvents="none"
               style={[
                 styles.readout,
+                { backgroundColor: hud.chip, borderColor: hud.chipEdge },
                 { left: Math.max(0, Math.min(width - 132, selX - 66)) },
               ]}
             >
-              <AppText variant="labelM" color={Hud.text} tabular>
+              <AppText variant="labelM" color={hud.text} tabular>
                 {sel.value > 0 ? `${Math.round(sel.value).toLocaleString()} ${unit}` : 'Not logged'}
               </AppText>
-              <AppText variant="labelS" color={Hud.dim} numberOfLines={1}>
+              <AppText variant="labelS" color={hud.dim} numberOfLines={1}>
                 {sel.title}
               </AppText>
             </View>
@@ -230,6 +233,7 @@ function BarGlyph({
   tone,
   dim,
   empty,
+  hud,
 }: {
   x: number;
   w: number;
@@ -240,6 +244,7 @@ function BarGlyph({
   tone: 'lime' | 'ember' | 'ice';
   dim: boolean;
   empty: boolean;
+  hud: HudPalette;
 }) {
   const r = Math.min(6, w / 2);
   const hOf = (p: number) => {
@@ -263,10 +268,10 @@ function BarGlyph({
   });
 
   if (empty) {
-    return <Rect x={x + w / 2 - 1.5} y={baseY - 3} width={3} height={3} rx={1.5} fill={Hud.dim} opacity={0.6} />;
+    return <Rect x={x + w / 2 - 1.5} y={baseY - 3} width={3} height={3} rx={1.5} fill={hud.dim} opacity={0.6} />;
   }
 
-  const color = Hud[tone];
+  const color = hud[tone];
   return (
     <>
       <AnimatedRect
@@ -274,7 +279,7 @@ function BarGlyph({
         width={w + 6}
         rx={r + 3}
         fill={color}
-        opacity={dim ? 0.04 : 0.12}
+        opacity={dim ? hud.glow / 3 : hud.glow}
         animatedProps={glowProps}
       />
       <AnimatedRect
@@ -290,7 +295,7 @@ function BarGlyph({
         width={w}
         height={2}
         rx={1}
-        fill={Hud[`${tone}Hot`]}
+        fill={hud[`${tone}Hot`]}
         animatedProps={capProps}
       />
     </>
@@ -305,8 +310,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
   },
 });
