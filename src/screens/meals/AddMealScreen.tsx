@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -216,7 +217,28 @@ export function AddMealScreen() {
     };
   }, [favorites, recentFoods, inventoryItems, suggestedIds]);
 
-  const withFavoriteFlag = (food: Food) => flagFavorite(food, favorites);
+  // Product photos live on pantry items (from the barcode lookup). Any food
+  // that matches a pantry item by barcode or name borrows its photo.
+  const pantryPhotos = useMemo(() => {
+    const byBarcode = new Map<string, string>();
+    const byName = new Map<string, string>();
+    for (const item of inventoryItems) {
+      if (!item.image_url) continue;
+      if (item.barcode) byBarcode.set(item.barcode, item.image_url);
+      byName.set(item.name.trim().toLowerCase(), item.image_url);
+    }
+    return { byBarcode, byName };
+  }, [inventoryItems]);
+
+  const withPhoto = (food: Food): Food => {
+    if (food.image_url) return food;
+    const url =
+      (food.barcode ? pantryPhotos.byBarcode.get(food.barcode) : undefined) ??
+      pantryPhotos.byName.get(food.name.trim().toLowerCase());
+    return url ? { ...food, image_url: url } : food;
+  };
+
+  const withFavoriteFlag = (food: Food) => withPhoto(flagFavorite(food, favorites));
 
   const mealLabel =
     MEAL_TYPES.find((m) => m.value === mealType)?.label ?? 'Meal';
@@ -303,7 +325,7 @@ export function AddMealScreen() {
   const renderRow = (food: Food, opts: { detail?: string; grams?: number; key: string; clearQuery?: boolean }) => (
     <FoodListItem
       key={opts.key}
-      food={food}
+      food={withPhoto(food)}
       detail={opts.detail ?? pantryDetail.get(food.id)}
       quantity={getServingsForFood(food.id)}
       onAdd={() => {
@@ -680,11 +702,15 @@ function SuggestionCard({
         onPress={inMeal ? () => onAdjust(1) : onAdd}
         accessibilityRole="button"
         accessibilityLabel={`Add ${food.name}, ${Math.round(n.calories)} calories`}
-        style={[styles.sugArt, { backgroundColor: `${tint}1F` }]}
+        style={[styles.sugArt, { backgroundColor: `${tint}1F`, overflow: 'hidden' }]}
       >
-        <AppText variant="displayXL" color={tint} style={styles.sugInitial}>
-          {food.name.trim().charAt(0).toUpperCase()}
-        </AppText>
+        {food.image_url ? (
+          <Image source={{ uri: food.image_url }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        ) : (
+          <AppText variant="displayXL" color={tint} style={styles.sugInitial}>
+            {food.name.trim().charAt(0).toUpperCase()}
+          </AppText>
+        )}
         <View style={styles.sugTop}>
           {bestFit ? (
             <View style={[styles.badge, { backgroundColor: colors.lime }]}>
