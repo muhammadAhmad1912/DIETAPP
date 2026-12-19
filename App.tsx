@@ -19,6 +19,7 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import { InventoryProvider } from '@/contexts/InventoryContext';
 import { MealDraftProvider } from '@/contexts/MealDraftContext';
 import { AppDataProvider } from '@/contexts/AppDataContext';
+import { SyncProvider } from '@/contexts/SyncContext';
 import { RootNavigator } from '@/navigation/RootNavigator';
 import { syncScheduledNotifications } from '@/services/notifications/notifications';
 
@@ -65,9 +66,11 @@ export default function App() {
           <AuthProvider>
             <InventoryProvider>
               <AppDataProvider>
+                <SyncProvider>
                 <MealDraftProvider>
                   <AppShell />
                 </MealDraftProvider>
+                </SyncProvider>
               </AppDataProvider>
             </InventoryProvider>
           </AuthProvider>

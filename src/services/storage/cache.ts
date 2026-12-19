@@ -11,8 +11,17 @@ export async function cacheGet<T>(key: StorageKey): Promise<T | null> {
   }
 }
 
+type WriteListener = (key: StorageKey) => void;
+let writeListener: WriteListener | null = null;
+
+/** The sync engine listens here so every local save schedules an upload. */
+export function setCacheWriteListener(listener: WriteListener | null) {
+  writeListener = listener;
+}
+
 export async function cacheSet<T>(key: StorageKey, value: T): Promise<void> {
   await AsyncStorage.setItem(key, JSON.stringify(value));
+  writeListener?.(key);
 }
 
 export async function cacheRemove(key: StorageKey): Promise<void> {

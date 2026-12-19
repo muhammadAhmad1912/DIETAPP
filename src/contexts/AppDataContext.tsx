@@ -16,6 +16,7 @@ import type {
   Profile,
   WeightLog,
 } from '@/types/models';
+import { subscribeRemoteChanges } from '@/services/sync/engine';
 import { localRepo } from '@/services/local/repository';
 import { toDateKey } from '@/utils/dates';
 import { WATER_INCREMENT_ML } from '@/constants/config';
@@ -101,6 +102,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Data restored or changed on another device: re-read from the phone.
+  useEffect(() => subscribeRemoteChanges(() => void refresh()), [refresh]);
 
   const completeOnboarding = useCallback(
     async (input: Parameters<typeof localRepo.completeOnboarding>[0]) => {

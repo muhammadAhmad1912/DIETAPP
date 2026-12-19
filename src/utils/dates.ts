@@ -1,3 +1,4 @@
+import { uuidv4 } from '@/utils/uuid';
 import { format, isToday, isYesterday, parseISO, startOfDay } from 'date-fns';
 
 export function toDateKey(date: Date | string = new Date()): string {
@@ -25,6 +26,7 @@ export function formatCalories(n: number): string {
   return Math.round(n).toLocaleString();
 }
 
+/** New rows get UUIDs so they can be stored on the server as-is. */
 export function createId(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return uuidv4();
 }
