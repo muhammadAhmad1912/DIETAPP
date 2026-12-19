@@ -1,7 +1,12 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { InventoryItem, InventoryItemInsert } from '@/types/database';
+/**
+ * Pantry, phone-first. Every change is saved on the phone immediately and
+ * uploaded by the sync engine (src/services/sync/engine.ts) when online,
+ * so the pantry works with no signal.
+ */
+import type { InventoryItem } from '@/types/database';
+import { cacheGet, cacheSet } from '@/services/storage/cache';
 import { StorageKeys } from '@/services/storage/keys';
-import { isSupabaseConfigured, supabase } from './client';
+import { createId } from '@/utils/dates';
 
 export type InventoryDraft = {
   name: string;
@@ -18,100 +23,75 @@ export type InventoryDraft = {
   fat_g?: number | null;
   serving_size_g?: number | null;
   source?: string;
+  expiry_date?: string | null;
+  low_at?: number | null;
+  unit_size_g?: number | null;
 };
 
-function cacheKeyForUser(userId: string): string {
-  return `${StorageKeys.INVENTORY}:${userId}`;
+async function readAll(): Promise<InventoryItem[]> {
+  return (await cacheGet<InventoryItem[]>(StorageKeys.PANTRY)) ?? [];
 }
 
-async function writeLocalCache(userId: string, items: InventoryItem[]) {
-  await AsyncStorage.setItem(cacheKeyForUser(userId), JSON.stringify(items));
+async function writeAll(items: InventoryItem[]) {
+  await cacheSet(StorageKeys.PANTRY, items);
 }
 
-async function readLocalCache(userId: string): Promise<InventoryItem[]> {
-  try {
-    const raw = await AsyncStorage.getItem(cacheKeyForUser(userId));
-    if (!raw) return [];
-    return JSON.parse(raw) as InventoryItem[];
-  } catch {
-    return [];
-  }
+const byNewest = (a: InventoryItem, b: InventoryItem) => b.updated_at.localeCompare(a.updated_at);
+
+/** The pantry as saved on this phone, newest first. */
+export async function fetchInventory(_userId?: string): Promise<InventoryItem[]> {
+  return (await readAll()).sort(byNewest);
 }
 
-/** Fetch current user's inventory from Supabase and refresh local cache. */
-export async function fetchInventory(userId: string): Promise<InventoryItem[]> {
-  if (!isSupabaseConfigured) {
-    return readLocalCache(userId);
-  }
-
-  const { data, error } = await supabase
-    .from('inventory_items')
-    .select('*')
-    .eq('user_id', userId)
-    .order('updated_at', { ascending: false });
-
-  if (error) {
-    console.warn('[inventory] fetch failed, using cache', error.message);
-    return readLocalCache(userId);
-  }
-
-  const items = data ?? [];
-  await writeLocalCache(userId, items);
-  return items;
+export async function findByBarcode(barcode: string): Promise<InventoryItem | null> {
+  const code = barcode.trim();
+  if (!code) return null;
+  return (await readAll()).find((i) => i.barcode === code) ?? null;
 }
 
-/** Upsert by barcode for the signed-in user (increments quantity if exists). */
+/** Add an item; if the barcode is already in the pantry, add to its quantity. */
 export async function upsertInventoryFromBarcode(
   userId: string,
   draft: InventoryDraft,
 ): Promise<InventoryItem> {
-  if (!isSupabaseConfigured) {
-    throw new Error('Supabase is not configured');
-  }
+  const items = await readAll();
+  const now = new Date().toISOString();
+  const barcode = draft.barcode?.trim() || null;
 
-  if (draft.barcode) {
-    const { data: existing, error: findError } = await supabase
-      .from('inventory_items')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('barcode', draft.barcode)
-      .maybeSingle();
-
-    if (findError) throw findError;
-
-    if (existing) {
-      const nextQty = Number(existing.quantity) + (draft.quantity ?? 1);
-      const { data, error } = await supabase
-        .from('inventory_items')
-        .update({
-          quantity: nextQty,
-          name: draft.name || existing.name,
-          brand: draft.brand ?? existing.brand,
-          image_url: draft.image_url ?? existing.image_url,
-          calories: draft.calories ?? existing.calories,
-          protein_g: draft.protein_g ?? existing.protein_g,
-          carbs_g: draft.carbs_g ?? existing.carbs_g,
-          fat_g: draft.fat_g ?? existing.fat_g,
-          serving_size_g: draft.serving_size_g ?? existing.serving_size_g,
-          source: draft.source ?? existing.source,
-        })
-        .eq('id', existing.id)
-        .eq('user_id', userId)
-        .select('*')
-        .single();
-
-      if (error) throw error;
-      await refreshCacheAfterMutation(userId);
-      return data;
+  if (barcode) {
+    const idx = items.findIndex((i) => i.barcode === barcode);
+    if (idx >= 0) {
+      const ex = items[idx]!;
+      const next: InventoryItem = {
+        ...ex,
+        quantity: Number(ex.quantity) + (draft.quantity ?? 1),
+        name: draft.name || ex.name,
+        brand: draft.brand ?? ex.brand,
+        image_url: draft.image_url ?? ex.image_url,
+        calories: draft.calories ?? ex.calories,
+        protein_g: draft.protein_g ?? ex.protein_g,
+        carbs_g: draft.carbs_g ?? ex.carbs_g,
+        fat_g: draft.fat_g ?? ex.fat_g,
+        serving_size_g: draft.serving_size_g ?? ex.serving_size_g,
+        source: draft.source ?? ex.source,
+        expiry_date: draft.expiry_date ?? ex.expiry_date,
+        low_at: draft.low_at ?? ex.low_at,
+        unit_size_g: draft.unit_size_g ?? ex.unit_size_g,
+        updated_at: now,
+      };
+      items[idx] = next;
+      await writeAll(items);
+      return next;
     }
   }
 
-  const payload: InventoryItemInsert = {
+  const item: InventoryItem = {
+    id: createId(),
     user_id: userId,
-    name: draft.name,
+    name: draft.name.trim() || 'Item',
     brand: draft.brand ?? null,
-    barcode: draft.barcode ?? null,
-    quantity: draft.quantity ?? 1,
+    barcode,
+    quantity: Math.max(0, draft.quantity ?? 1),
     unit: draft.unit ?? 'pcs',
     category: draft.category ?? null,
     notes: draft.notes ?? null,
@@ -122,17 +102,16 @@ export async function upsertInventoryFromBarcode(
     fat_g: draft.fat_g ?? null,
     serving_size_g: draft.serving_size_g ?? null,
     source: draft.source ?? 'manual',
+    expiry_date: draft.expiry_date ?? null,
+    low_at: draft.low_at ?? null,
+    unit_size_g: draft.unit_size_g ?? null,
+    deleted_at: null,
+    created_at: now,
+    updated_at: now,
   };
-
-  const { data, error } = await supabase
-    .from('inventory_items')
-    .insert(payload)
-    .select('*')
-    .single();
-
-  if (error) throw error;
-  await refreshCacheAfterMutation(userId);
-  return data;
+  items.unshift(item);
+  await writeAll(items);
+  return item;
 }
 
 export async function createInventoryItem(
@@ -143,51 +122,56 @@ export async function createInventoryItem(
 }
 
 export async function updateInventoryItem(
-  userId: string,
+  _userId: string,
   id: string,
   patch: Partial<InventoryDraft> & { quantity?: number },
 ): Promise<InventoryItem> {
-  if (!isSupabaseConfigured) throw new Error('Supabase is not configured');
-
-  const { data, error } = await supabase
-    .from('inventory_items')
-    .update(patch)
-    .eq('id', id)
-    .eq('user_id', userId)
-    .select('*')
-    .single();
-
-  if (error) throw error;
-  await refreshCacheAfterMutation(userId);
-  return data;
+  const items = await readAll();
+  const idx = items.findIndex((i) => i.id === id);
+  if (idx < 0) throw new Error('Item not found');
+  const next: InventoryItem = {
+    ...items[idx]!,
+    ...patch,
+    quantity: Math.max(0, patch.quantity ?? items[idx]!.quantity),
+    updated_at: new Date().toISOString(),
+  } as InventoryItem;
+  items[idx] = next;
+  await writeAll(items);
+  return next;
 }
 
-export async function deleteInventoryItem(
+export async function deleteInventoryItem(_userId: string, id: string): Promise<void> {
+  await writeAll((await readAll()).filter((i) => i.id !== id));
+}
+
+/**
+ * Something bought (e.g. ticked on the grocery list): top up the matching
+ * pantry item by name, or add it as a new one.
+ */
+export async function addBoughtItem(
   userId: string,
-  id: string,
-): Promise<void> {
-  if (!isSupabaseConfigured) throw new Error('Supabase is not configured');
-
-  const { error } = await supabase
-    .from('inventory_items')
-    .delete()
-    .eq('id', id)
-    .eq('user_id', userId);
-
-  if (error) throw error;
-  await refreshCacheAfterMutation(userId);
-}
-
-async function refreshCacheAfterMutation(userId: string) {
-  const { data } = await supabase
-    .from('inventory_items')
-    .select('*')
-    .eq('user_id', userId)
-    .order('updated_at', { ascending: false });
-  await writeLocalCache(userId, data ?? []);
-}
-
-/** Pull remote inventory for the signed-in user into local cache. */
-export async function syncInventoryForUser(userId: string): Promise<InventoryItem[]> {
-  return fetchInventory(userId);
+  draft: InventoryDraft & { grams?: number },
+): Promise<InventoryItem> {
+  const items = await readAll();
+  const key = draft.name.trim().toLowerCase();
+  const grams = draft.grams && draft.grams > 0 ? Math.round(draft.grams) : 0;
+  const idx = items.findIndex((i) => i.name.trim().toLowerCase() === key);
+  if (idx >= 0) {
+    const ex = items[idx]!;
+    const add = (ex.unit === 'g' || ex.unit === 'ml') && grams ? grams : 1;
+    const next = {
+      ...ex,
+      quantity: Number(ex.quantity) + add,
+      updated_at: new Date().toISOString(),
+    };
+    items[idx] = next;
+    await writeAll(items);
+    return next;
+  }
+  const { grams: _g, ...rest } = draft;
+  return upsertInventoryFromBarcode(userId, {
+    ...rest,
+    quantity: grams || 1,
+    unit: grams ? 'g' : 'pcs',
+  });
 }

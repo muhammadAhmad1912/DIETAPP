@@ -27,6 +27,10 @@ export interface Database {
           fat_g: number | null;
           serving_size_g: number | null;
           source: string;
+          expiry_date: string | null;
+          low_at: number | null;
+          unit_size_g: number | null;
+          deleted_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -47,6 +51,10 @@ export interface Database {
           fat_g?: number | null;
           serving_size_g?: number | null;
           source?: string;
+          expiry_date?: string | null;
+          low_at?: number | null;
+          unit_size_g?: number | null;
+          deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -67,6 +75,10 @@ export interface Database {
           fat_g?: number | null;
           serving_size_g?: number | null;
           source?: string;
+          expiry_date?: string | null;
+          low_at?: number | null;
+          unit_size_g?: number | null;
+          deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };

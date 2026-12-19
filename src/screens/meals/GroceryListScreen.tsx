@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  Alert,
   FlatList,
   Pressable,
   StyleSheet,
@@ -22,6 +23,10 @@ import { Input } from '@/components/ui/Input';
 import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { Icon, Icons } from '@/components/ui/Icon';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { useInventory } from '@/contexts/InventoryContext';
+import { localRepo } from '@/services/local/repository';
+import { addBoughtItem } from '@/services/supabase/inventory';
 import {
   addManualGroceryItems,
   clearCheckedGroceryItems,
@@ -102,9 +107,39 @@ export function GroceryListScreen() {
     });
   }, [list]);
 
+  const { user } = useAuth();
+  const { refresh: refreshPantry } = useInventory();
+
+  const putInPantry = async (item: GroceryItem) => {
+    if (!user) return;
+    const food = item.food_id
+      ? (await localRepo.getFoods()).find((f) => f.id === item.food_id)
+      : undefined;
+    const added = await addBoughtItem(user.id, {
+      name: item.name,
+      grams: item.total_grams,
+      brand: food?.brand ?? null,
+      barcode: food?.barcode ?? null,
+      calories: food?.calories ?? null,
+      protein_g: food?.protein_g ?? null,
+      carbs_g: food?.carbs_g ?? null,
+      fat_g: food?.fat_g ?? null,
+      serving_size_g: food?.serving_size_g ?? null,
+      source: 'grocery',
+    });
+    await refreshPantry();
+    Alert.alert('In your pantry', `${added.name}: now ${added.quantity} ${added.unit}`);
+  };
+
   const onToggle = async (item: GroceryItem) => {
     const next = await toggleGroceryItem(item.id);
     if (next) setList(next);
+    if (!item.checked && user) {
+      Alert.alert('Bought it?', `Put ${item.name} in your pantry?`, [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Add to pantry', onPress: () => void putInPantry(item) },
+      ]);
+    }
   };
 
   const onClearChecked = async () => {

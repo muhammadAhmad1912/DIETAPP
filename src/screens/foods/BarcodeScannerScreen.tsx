@@ -13,6 +13,7 @@ import { useAppData } from '@/contexts/AppDataContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { lookupBarcode } from '@/services/barcode';
 import { localRepo } from '@/services/local/repository';
+import { findByBarcode } from '@/services/supabase/inventory';
 import { Spacing } from '@/theme/tokens';
 import type { Food } from '@/types/models';
 import type { RootStackParamList } from '@/types/navigation';
@@ -85,11 +86,46 @@ export function BarcodeScannerScreen() {
     });
   };
 
+  const showAdded = (item: { name: string; quantity: number; unit: string }) => {
+    Alert.alert('In your pantry', `${item.name}: now ${item.quantity} ${item.unit}`, [
+      {
+        text: 'Scan another',
+        onPress: () => {
+          setLocked(false);
+          setStatus('Point at a barcode');
+        },
+      },
+      {
+        text: 'Done',
+        onPress: () => {
+          if (navigation.canGoBack()) navigation.goBack();
+          else navigation.navigate('MainTabs');
+        },
+      },
+    ]);
+  };
+
   const onBarcode = async ({ data }: { data: string }) => {
     if (locked) return;
     if (isDuplicateScan(data)) return;
 
     setLocked(true);
+
+    // Already in the pantry: add one more straight away (works offline).
+    if (mode === 'inventory' && user) {
+      const known = await findByBarcode(data);
+      if (known) {
+        try {
+          const item = await addFromBarcode({ name: known.name, barcode: data, quantity: 1 });
+          showAdded(item);
+        } catch (e) {
+          Alert.alert('Error', e instanceof Error ? e.message : 'Could not add this item.');
+          setLocked(false);
+        }
+        return;
+      }
+    }
+
     setStatus(`Looking up ${data}…`);
 
     try {
@@ -140,7 +176,7 @@ export function BarcodeScannerScreen() {
 
       // Inventory mode
       if (!user) {
-        Alert.alert('Sign in required', 'Sign in to sync inventory.');
+        Alert.alert('Sign in required', 'Sign in to use the pantry.');
         setLocked(false);
         return;
       }
@@ -148,7 +184,7 @@ export function BarcodeScannerScreen() {
       if (!product) {
         Alert.alert(
           'Product not found',
-          'No Open Food Facts match. Add the item manually?',
+          "We couldn't find this product (or you're offline). Add it yourself?",
           [
             {
               text: 'Add manually',
@@ -185,22 +221,7 @@ export function BarcodeScannerScreen() {
       // Also keep food catalog in sync for meal logging
       await toFood(data, product);
 
-      Alert.alert('Added to inventory', `${item.name} (${item.quantity} ${item.unit})`, [
-        {
-          text: 'Scan another',
-          onPress: () => {
-            setLocked(false);
-            setStatus('Point at a barcode');
-          },
-        },
-        {
-          text: 'Done',
-          onPress: () => {
-            if (navigation.canGoBack()) navigation.goBack();
-            else navigation.navigate('MainTabs');
-          },
-        },
-      ]);
+      showAdded(item);
     } catch (e) {
       Alert.alert(
         'Error',

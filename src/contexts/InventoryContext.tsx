@@ -7,12 +7,17 @@ import React, {
   useState,
 } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  getSyncStatus,
+  subscribeRemoteChanges,
+  subscribeSyncStatus,
+  syncNow,
+} from '@/services/sync/engine';
 import type { InventoryItem } from '@/types/database';
 import {
   createInventoryItem,
   deleteInventoryItem,
   fetchInventory,
-  syncInventoryForUser,
   updateInventoryItem,
   upsertInventoryFromBarcode,
   type InventoryDraft,
@@ -40,8 +45,10 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [syncState, setSyncState] = useState(getSyncStatus());
+  const syncing = syncState.state === 'syncing';
+  const error =
+    syncState.state === 'blocked' || syncState.state === 'error' ? syncState.message : null;
 
   const refresh = useCallback(async () => {
     if (!user) {
@@ -49,34 +56,26 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     setLoading(true);
-    setError(null);
     try {
-      const next = await fetchInventory(user.id);
-      setItems(next);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load inventory');
+      setItems(await fetchInventory(user.id));
     } finally {
       setLoading(false);
     }
   }, [user]);
 
+  /** Upload/download now, then re-read what is on the phone. */
   const sync = useCallback(async () => {
     if (!user) return;
-    setSyncing(true);
-    setError(null);
-    try {
-      const next = await syncInventoryForUser(user.id);
-      setItems(next);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Sync failed');
-    } finally {
-      setSyncing(false);
-    }
-  }, [user]);
+    await syncNow();
+    await refresh();
+  }, [user, refresh]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => subscribeSyncStatus(setSyncState), []);
+  useEffect(() => subscribeRemoteChanges(() => void refresh()), [refresh]);
 
   const addItem = useCallback(
     async (draft: InventoryDraft) => {

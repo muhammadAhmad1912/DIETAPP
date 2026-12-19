@@ -20,6 +20,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase as typedClient, isSupabaseConfigured } from '@/services/supabase/client';
 import { cacheGet, cacheSet, setCacheWriteListener } from '@/services/storage/cache';
 import { StorageKeys, type StorageKey } from '@/services/storage/keys';
+import type { InventoryItem } from '@/types/database';
 import type {
   DayMealPlan,
   Food,
@@ -46,6 +47,7 @@ const supabase = typedClient as unknown as SupabaseClient;
 type Row = { id: string } & Record<string, unknown>;
 type TableName =
   | 'foods'
+  | 'inventory_items'
   | 'goals'
   | 'meals'
   | 'meal_items'
@@ -57,6 +59,7 @@ type TableName =
 /** Push order: parents before children (foreign keys). */
 const TABLES: TableName[] = [
   'foods',
+  'inventory_items',
   'goals',
   'meals',
   'meal_items',
@@ -79,6 +82,7 @@ const SYNCED_KEYS = new Set<StorageKey>([
   StorageKeys.MEAL_PLANS,
   StorageKeys.GROCERY_LIST,
   StorageKeys.NOTIFICATIONS,
+  StorageKeys.PANTRY,
 ]);
 
 interface SyncState {
@@ -145,10 +149,11 @@ interface LocalData {
   plans: Record<string, DayMealPlan>;
   grocery: GroceryList | null;
   notifications: NotificationSettings | null;
+  pantry: InventoryItem[];
 }
 
 async function readLocal(): Promise<LocalData> {
-  const [profile, goals, foods, favIds, meals, items, weights, water, plans, grocery, notifications] =
+  const [profile, goals, foods, favIds, meals, items, weights, water, plans, grocery, notifications, pantry] =
     await Promise.all([
       cacheGet<Profile>(StorageKeys.PROFILE),
       cacheGet<Goals>(StorageKeys.GOALS),
@@ -161,6 +166,7 @@ async function readLocal(): Promise<LocalData> {
       cacheGet<Record<string, DayMealPlan>>(StorageKeys.MEAL_PLANS),
       cacheGet<GroceryList>(StorageKeys.GROCERY_LIST),
       cacheGet<NotificationSettings>(StorageKeys.NOTIFICATIONS),
+      cacheGet<InventoryItem[]>(StorageKeys.PANTRY),
     ]);
   return {
     profile,
@@ -174,6 +180,7 @@ async function readLocal(): Promise<LocalData> {
     plans: plans ?? {},
     grocery,
     notifications,
+    pantry: pantry ?? [],
   };
 }
 
@@ -306,7 +313,45 @@ function serverRows(d: LocalData): Record<TableName, Row[]> {
     plan_dates: g.dates ?? [],
   }));
 
-  return { foods, goals, meals, meal_items, weight_logs, water_logs, meal_plan_items, grocery_items };
+  const seenPantryBarcodes = new Set<string>();
+  const nn = (v: unknown) => (v == null || v === '' ? null : r1(Math.max(0, Number(v))));
+  const inventory_items: Row[] = d.pantry.map((p) => {
+    let barcode = p.barcode?.trim() || null;
+    if (barcode && seenPantryBarcodes.has(barcode)) barcode = null;
+    if (barcode) seenPantryBarcodes.add(barcode);
+    return {
+      id: toUuid(p.id),
+      name: p.name || 'Item',
+      brand: p.brand ?? null,
+      barcode,
+      quantity: r2(Math.max(0, Number(p.quantity) || 0)),
+      unit: p.unit || 'pcs',
+      category: p.category ?? null,
+      notes: p.notes ?? null,
+      image_url: p.image_url ?? null,
+      calories: nn(p.calories),
+      protein_g: nn(p.protein_g),
+      carbs_g: nn(p.carbs_g),
+      fat_g: nn(p.fat_g),
+      serving_size_g: p.serving_size_g ? r1(pos(p.serving_size_g, 100)) : null,
+      source: p.source || 'manual',
+      expiry_date: p.expiry_date ?? null,
+      low_at: nn(p.low_at),
+      unit_size_g: p.unit_size_g && p.unit_size_g > 0 ? r1(p.unit_size_g) : null,
+    };
+  });
+
+  return {
+    foods,
+    inventory_items,
+    goals,
+    meals,
+    meal_items,
+    weight_logs,
+    water_logs,
+    meal_plan_items,
+    grocery_items,
+  };
 }
 
 function profileRow(p: Profile): Row {
@@ -632,6 +677,43 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
     changed ||= res.changed || drop.size > 0;
   }
 
+  // pantry
+  {
+    const res = mergeById<InventoryItem>(
+      'inventory_items',
+      d.pantry,
+      remote.inventory_items,
+      (r) => ({
+        id: r.id,
+        user_id: uid,
+        name: r.name,
+        brand: r.brand ?? null,
+        barcode: r.barcode ?? null,
+        quantity: num(r.quantity),
+        unit: r.unit ?? 'pcs',
+        category: r.category ?? null,
+        notes: r.notes ?? null,
+        image_url: r.image_url ?? null,
+        calories: r.calories == null ? null : num(r.calories),
+        protein_g: r.protein_g == null ? null : num(r.protein_g),
+        carbs_g: r.carbs_g == null ? null : num(r.carbs_g),
+        fat_g: r.fat_g == null ? null : num(r.fat_g),
+        serving_size_g: r.serving_size_g == null ? null : num(r.serving_size_g),
+        source: r.source ?? 'manual',
+        expiry_date: r.expiry_date ?? null,
+        low_at: r.low_at == null ? null : num(r.low_at),
+        unit_size_g: r.unit_size_g == null ? null : num(r.unit_size_g),
+        deleted_at: null,
+        created_at: r.created_at ?? now,
+        updated_at: r.updated_at ?? now,
+      }),
+      (p) => sigOf('inventory_items', d, p.id),
+      state,
+    );
+    d.pantry = res.rows;
+    changed ||= res.changed;
+  }
+
   // goals: the phone keeps the newest live row
   {
     const live = remote.goals
@@ -806,6 +888,7 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
       cacheSet(StorageKeys.MEAL_PLANS, d.plans),
       d.grocery ? cacheSet(StorageKeys.GROCERY_LIST, d.grocery) : Promise.resolve(),
       d.notifications ? cacheSet(StorageKeys.NOTIFICATIONS, d.notifications) : Promise.resolve(),
+      cacheSet(StorageKeys.PANTRY, d.pantry),
     ]);
   } finally {
     applyingRemote = false;
