@@ -122,6 +122,10 @@ function chunk<T>(arr: T[], size: number): T[][] {
 
 class OfflineError extends Error {}
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Column that identifies a row on the server (water: one row per day). */
+const idColumn = (t: TableName) => (t === 'water_logs' ? 'log_date' : 'id');
+
 /** Postgres data errors (bad value, constraint) vs. network/auth problems. */
 function isDataError(err: { code?: string } | null | undefined) {
   const code = err?.code ?? '';
@@ -269,13 +273,25 @@ function serverRows(d: LocalData): Record<TableName, Row[]> {
       notes: w.notes ?? null,
     }));
 
-  const water_logs: Row[] = d.water
-    .filter((w) => w.amount_ml > 0)
-    .map((w) => ({
-      id: toUuid(w.id),
-      amount_ml: Math.min(5000, Math.max(1, Math.round(w.amount_ml))),
-      logged_at: w.logged_at,
-      log_date: toDateKey(w.logged_at),
+  // Water: the phone keeps every drink (for the day timeline); the server
+  // keeps one row per day with the total. Its identity is the date.
+  const waterDays = new Map<string, { total: number; last: string }>();
+  for (const w of d.water) {
+    if (!(w.amount_ml > 0)) continue;
+    const day = toDateKey(w.logged_at);
+    const cur = waterDays.get(day) ?? { total: 0, last: w.logged_at };
+    cur.total += w.amount_ml;
+    if (Date.parse(w.logged_at) > Date.parse(cur.last)) cur.last = w.logged_at;
+    waterDays.set(day, cur);
+  }
+  const water_logs: Row[] = [...waterDays.entries()]
+    .filter(([, v]) => Math.round(v.total) > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, v]) => ({
+      id: day,
+      amount_ml: Math.min(20000, Math.round(v.total)),
+      logged_at: v.last,
+      log_date: day,
     }));
 
   const meal_plan_items: Row[] = [];
@@ -512,7 +528,12 @@ class BlockedError extends Error {}
 
 async function loadState(uid: string): Promise<SyncState> {
   const raw = await AsyncStorage.getItem(stateKey(uid));
-  return raw ? (JSON.parse(raw) as SyncState) : { sigs: {}, cursors: {} };
+  const state: SyncState = raw ? JSON.parse(raw) : { sigs: {}, cursors: {} };
+  // Water used to be one server row per drink (keyed by uuid); now per day.
+  for (const key of Object.keys(state.sigs)) {
+    if (key.startsWith('water_logs:') && !DATE_RE.test(key.slice(11))) delete state.sigs[key];
+  }
+  return state;
 }
 async function saveState(uid: string, state: SyncState) {
   await AsyncStorage.setItem(stateKey(uid), JSON.stringify(state));
@@ -600,6 +621,7 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
   // Signatures of the phone's rows *before* merging: a row is "untouched"
   // when this still equals what the server last saw.
   const before = new Map<string, string>();
+  const prevSigs = { ...state.sigs };
   {
     const pre = serverRows(d);
     for (const t of TABLES) for (const row of pre[t]) before.set(`${t}:${row.id}`, sig(row));
@@ -652,11 +674,12 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
       'foods',
       d.foods,
       remote.foods,
-      (r) => ({
+      (r, existing) => ({
         id: r.id,
         name: r.name,
         brand: r.brand ?? null,
         barcode: r.barcode ?? null,
+        image_url: existing?.image_url ?? null,
         serving_size_g: num(r.serving_size_g, 100),
         calories: num(r.calories),
         protein_g: num(r.protein_g),
@@ -787,13 +810,28 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
     notes: r.notes ?? null,
     created_at: r.created_at ?? now,
   }));
-  d.water = simple<WaterLog>('water_logs', d.water, (r) => ({
-    id: r.id,
-    profile_id: localProfileId,
-    amount_ml: num(r.amount_ml),
-    logged_at: r.logged_at,
-    created_at: r.created_at ?? now,
-  }));
+  // Water: server rows are day totals. Replace a day's drinks only when the
+  // phone hasn't changed that day since the last sync and the totals differ.
+  for (const r of remote.water_logs) {
+    const day = String(r.log_date);
+    const key = `water_logs:${day}`;
+    if (before.get(key) !== prevSigs[key]) continue; // local edit wins
+    const local = d.water.filter((w) => toDateKey(w.logged_at) === day);
+    const localTotal = local.reduce((sum, w) => sum + w.amount_ml, 0);
+    const target = r.deleted_at ? 0 : num(r.amount_ml);
+    if (Math.round(localTotal) === Math.round(target)) continue;
+    d.water = d.water.filter((w) => toDateKey(w.logged_at) !== day);
+    if (target > 0) {
+      d.water.push({
+        id: r.id,
+        profile_id: localProfileId,
+        amount_ml: target,
+        logged_at: r.logged_at,
+        created_at: r.created_at ?? now,
+      });
+    }
+    changed = true;
+  }
 
   // meal plans: flatten, merge, rebuild the per-day map
   {
@@ -867,8 +905,18 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
   // Remember what the server now holds for every merged row.
   const rows = serverRows(d);
   for (const t of TABLES) {
-    const ids = new Set(remote[t].map((r) => r.id));
-    for (const row of rows[t]) if (ids.has(row.id)) state.sigs[`${t}:${row.id}`] = sig(row);
+    const ids = new Set(remote[t].map((r) => String(r[idColumn(t)])));
+    for (const row of rows[t]) {
+      const key = `${t}:${row.id}`;
+      if (!ids.has(row.id)) continue;
+      // A row edited on the phone keeps its pending upload.
+      if (before.has(key) && before.get(key) !== prevSigs[key]) continue;
+      state.sigs[key] = sig(row);
+    }
+    for (const r of remote[t]) {
+      const key = `${t}:${r[idColumn(t)]}`;
+      if (r.deleted_at && !rows[t].some((row) => row.id === String(r[idColumn(t)]))) delete state.sigs[key];
+    }
     const newest = remote[t][remote[t].length - 1]?.updated_at;
     if (newest) state.cursors[t] = newest;
   }
@@ -912,7 +960,11 @@ async function push(uid: string, state: SyncState) {
       .map((k) => k.slice(t.length + 1))
       .filter((id) => !live.has(id));
     for (const ids of chunk(gone, 100)) {
-      const { error } = await supabase.from(t).update({ deleted_at: now }).in('id', ids);
+      const { error } = await supabase
+        .from(t)
+        .update({ deleted_at: now })
+        .eq('user_id', uid)
+        .in(idColumn(t), ids);
       if (error) raise(error);
       for (const id of ids) delete state.sigs[`${t}:${id}`];
     }
@@ -921,15 +973,21 @@ async function push(uid: string, state: SyncState) {
   for (const t of TABLES) {
     const changed = rows[t].filter((r) => state.sigs[`${t}:${r.id}`] !== sig(r));
     for (const batch of chunk(changed, 200)) {
-      const payload = batch.map((r) => ({ ...r, user_id: uid, deleted_at: null }));
-      const { error } = await supabase.from(t).upsert(payload, { onConflict: 'id' });
+      const toServer = (r: Row) => {
+        if (t !== 'water_logs') return { ...r, user_id: uid, deleted_at: null };
+        const { id: _day, ...rest } = r; // the server keeps its own id for the day
+        return { ...rest, user_id: uid, deleted_at: null };
+      };
+      const onConflict = t === 'water_logs' ? 'user_id,log_date' : 'id';
+      const payload = batch.map(toServer);
+      const { error } = await supabase.from(t).upsert(payload, { onConflict });
       if (error && !isDataError(error)) raise(error);
       if (error) {
         // One bad row must not block the rest: retry one by one.
         for (const r of batch) {
           const res = await supabase
             .from(t)
-            .upsert({ ...r, user_id: uid, deleted_at: null }, { onConflict: 'id' });
+            .upsert(toServer(r), { onConflict });
           if (res.error && !isDataError(res.error)) raise(res.error);
           if (res.error) console.warn(`[sync] skipped a ${t} row: ${res.error.message}`);
           state.sigs[`${t}:${r.id}`] = sig(r);

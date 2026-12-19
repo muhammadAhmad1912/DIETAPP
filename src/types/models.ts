@@ -54,6 +54,8 @@ export interface Food {
   source: 'local' | 'open_food_facts' | 'custom' | 'ai';
   is_favorite: boolean;
   last_used_at: string | null;
+  /** Product photo (e.g. from the barcode lookup); stays on this phone. */
+  image_url?: string | null;
   created_at: string;
   updated_at: string;
 }

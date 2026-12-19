@@ -83,6 +83,7 @@ export function BarcodeScannerScreen() {
       fat_g: product.fatG,
       fiber_g: product.fiberG,
       source: 'open_food_facts',
+      image_url: product.imageUrl ?? null,
     });
   };
 

@@ -166,9 +166,9 @@ export function AddMealScreen() {
               (item.brand?.toLowerCase().includes(q) ?? false) ||
               (item.barcode?.includes(q) ?? false),
           )
-          .map(inventoryToFood)
-          .filter((inv) => !isDuplicateFood(inv, foods));
-        if (!cancelled) setSearchResults([...foods, ...fromInventory]);
+          .map(inventoryToFood);
+        const others = foods.filter((f) => !isDuplicateFood(f, fromInventory));
+        if (!cancelled) setSearchResults([...fromInventory, ...others]);
       })();
     }, 200);
     return () => {
@@ -187,19 +187,32 @@ export function AddMealScreen() {
     [suggestions, query],
   );
 
+  /** "2 pcs left" for pantry foods, so you can see what you have. */
+  const pantryDetail = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of inventoryItems) {
+      const qty = Number(item.quantity);
+      const amount = Number.isInteger(qty) ? String(qty) : qty.toFixed(1);
+      map.set(
+        `inv-${item.id}`,
+        qty > 0
+          ? `${amount} ${item.unit} left · ${Math.round(item.calories ?? 0)} kcal per ${item.serving_size_g ?? 100} g`
+          : 'Out of stock',
+      );
+    }
+    return map;
+  }, [inventoryItems]);
+
   const quickPicks = useMemo(() => {
-    const invFoods = inventoryItems.slice(0, 8).map(inventoryToFood);
+    const invFoods = [...inventoryItems]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(inventoryToFood);
     return {
       favorites: favorites.filter((f) => !suggestedIds.has(f.id)),
       recent: recentFoods.filter(
         (r) => !favorites.some((f) => f.id === r.id) && !suggestedIds.has(r.id),
       ),
-      inventory: invFoods.filter(
-        (inv) =>
-          !suggestedIds.has(inv.id) &&
-          !favorites.some((f) => f.name === inv.name) &&
-          !recentFoods.some((f) => f.name === inv.name),
-      ),
+      inventory: invFoods,
     };
   }, [favorites, recentFoods, inventoryItems, suggestedIds]);
 
@@ -291,7 +304,7 @@ export function AddMealScreen() {
     <FoodListItem
       key={opts.key}
       food={food}
-      detail={opts.detail}
+      detail={opts.detail ?? pantryDetail.get(food.id)}
       quantity={getServingsForFood(food.id)}
       onAdd={() => {
         addFood(food, opts.grams);
@@ -398,22 +411,30 @@ export function AddMealScreen() {
                 )}
               </>
             ) : null}
-            <SectionHeader
-              title="Results"
-              meta={otherResults.length ? `${Math.min(10, otherResults.length)} shown` : undefined}
-              style={{ marginTop: matchedSuggestions.length ? Spacing.lg : 0 }}
-            />
             {otherResults.length === 0 && matchedSuggestions.length === 0 ? (
               <AppText muted style={{ marginTop: Spacing.md }}>
                 No matches for “{q}”. Try scanning the barcode.
               </AppText>
-            ) : (
-              otherResults.slice(0, 10).map((raw) =>
-                renderRow(withFavoriteFlag(raw), {
-                  key: raw.id + (raw.barcode ?? ''),
-                  clearQuery: true,
-                }),
-              )
+            ) : null}
+            {[
+              { title: 'In your pantry', list: otherResults.filter((f) => f.id.startsWith('inv-')) },
+              { title: 'Other foods', list: otherResults.filter((f) => !f.id.startsWith('inv-')) },
+            ].map((group, gi) =>
+              group.list.length ? (
+                <View key={group.title}>
+                  <SectionHeader
+                    title={group.title}
+                    meta={`${Math.min(10, group.list.length)}`}
+                    style={{ marginTop: gi > 0 || matchedSuggestions.length ? Spacing.lg : 0 }}
+                  />
+                  {group.list.slice(0, 10).map((raw) =>
+                    renderRow(withFavoriteFlag(raw), {
+                      key: raw.id + (raw.barcode ?? ''),
+                      clearQuery: true,
+                    }),
+                  )}
+                </View>
+              ) : null,
             )}
           </Animated.View>
         ) : (
@@ -453,8 +474,14 @@ export function AddMealScreen() {
               </View>
             ) : null}
 
+            {quickPicks.inventory.length > 0 ? (
+              <View style={[styles.pad, styles.section]}>
+                <SectionHeader title="In your pantry" meta={`${quickPicks.inventory.length}`} />
+                {quickPicks.inventory.map((food) => renderRow(withFavoriteFlag(food), { key: `inv-${food.id}` }))}
+              </View>
+            ) : null}
             <View style={[styles.pad, styles.section]}>
-              <SectionHeader title="Favorites" />
+              <SectionHeader title="Your favorites" />
               {quickPicks.favorites.length === 0 ? (
                 <AppText variant="labelM" faint style={{ marginTop: Spacing.sm }}>
                   Tap the star on any food to keep it here.
@@ -468,21 +495,13 @@ export function AddMealScreen() {
 
             {quickPicks.recent.length > 0 ? (
               <View style={[styles.pad, styles.section]}>
-                <SectionHeader title="Recent" />
+                <SectionHeader title="Recently logged" />
                 {quickPicks.recent
                   .slice(0, 6)
                   .map((food) => renderRow(withFavoriteFlag(food), { key: `rec-${food.id}` }))}
               </View>
             ) : null}
 
-            {quickPicks.inventory.length > 0 ? (
-              <View style={[styles.pad, styles.section]}>
-                <SectionHeader title="From your pantry" />
-                {quickPicks.inventory
-                  .slice(0, 6)
-                  .map((food) => renderRow(withFavoriteFlag(food), { key: `inv-${food.id}` }))}
-              </View>
-            ) : null}
           </>
         )}
       </ScrollView>

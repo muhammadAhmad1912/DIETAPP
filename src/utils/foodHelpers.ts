@@ -11,6 +11,7 @@ export type InventoryLike = {
   carbs_g: number | null;
   fat_g: number | null;
   serving_size_g: number | null;
+  image_url?: string | null;
 };
 
 /** Map an inventory item into a Food usable for meal logging / search. */
@@ -30,6 +31,7 @@ export function inventoryToFood(item: InventoryLike): Food {
     source: 'custom',
     is_favorite: false,
     last_used_at: null,
+    image_url: item.image_url ?? null,
     created_at: now,
     updated_at: now,
   };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { useTheme } from '@/contexts/ThemeContext';
 import type { ThemeColors } from '@/theme/tokens';
@@ -21,7 +21,7 @@ export function macroColor(colors: ThemeColors, food: Pick<Food, 'protein_g' | '
 }
 
 interface FoodTileProps {
-  food: Pick<Food, 'name' | 'protein_g' | 'carbs_g' | 'fat_g'>;
+  food: Pick<Food, 'name' | 'protein_g' | 'carbs_g' | 'fat_g'> & { image_url?: string | null };
   size?: number;
   radius?: number;
   style?: StyleProp<ViewStyle>;
@@ -35,6 +35,20 @@ export function FoodTile({ food, size = 44, radius, style }: FoodTileProps) {
   const { colors } = useTheme();
   const tint = macroColor(colors, food);
   const initial = food.name.trim().charAt(0).toUpperCase() || '·';
+  const r = radius ?? Math.round(size * 0.32);
+  if (food.image_url) {
+    return (
+      <View
+        style={[
+          styles.tile,
+          { width: size, height: size, borderRadius: r, backgroundColor: colors.surface, overflow: 'hidden' },
+          style,
+        ]}
+      >
+        <Image source={{ uri: food.image_url }} style={{ width: size, height: size }} resizeMode="cover" />
+      </View>
+    );
+  }
   return (
     <View
       style={[
@@ -42,7 +56,7 @@ export function FoodTile({ food, size = 44, radius, style }: FoodTileProps) {
         {
           width: size,
           height: size,
-          borderRadius: radius ?? Math.round(size * 0.32),
+          borderRadius: r,
           backgroundColor: `${tint}24`,
         },
         style,

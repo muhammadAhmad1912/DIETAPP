@@ -189,6 +189,7 @@ export const localRepo = {
       source: partial.source,
       is_favorite: partial.is_favorite ?? false,
       last_used_at: partial.last_used_at ?? null,
+      image_url: partial.image_url ?? null,
       created_at: now,
       updated_at: now,
     };
