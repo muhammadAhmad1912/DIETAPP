@@ -275,6 +275,7 @@ export function AddMealScreen() {
           const n = scaleByGrams(food, grams);
           return {
             food_id: food.id.startsWith('inv-') ? null : food.id,
+            pantry_item_id: food.id.startsWith('inv-') ? food.id.slice(4) : null,
             food_name: food.name,
             servings: n.servings,
             serving_size_g: n.serving_size_g,

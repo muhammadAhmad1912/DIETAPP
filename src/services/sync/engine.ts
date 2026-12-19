@@ -192,6 +192,7 @@ async function readLocal(): Promise<LocalData> {
 
 function serverRows(d: LocalData): Record<TableName, Row[]> {
   const foodIds = new Set(d.foods.map((f) => f.id));
+  const pantryIds = new Set(d.pantry.map((p) => p.id));
   const mealIds = new Set(d.meals.map((m) => m.id));
   const favs = new Set(d.favIds);
   const seenBarcodes = new Set<string>();
@@ -247,6 +248,8 @@ function serverRows(d: LocalData): Record<TableName, Row[]> {
       id: toUuid(i.id),
       meal_id: toUuid(i.meal_id),
       food_id: i.food_id && foodIds.has(i.food_id) ? toUuid(i.food_id) : null,
+      pantry_item_id:
+        i.pantry_item_id && pantryIds.has(i.pantry_item_id) ? toUuid(i.pantry_item_id) : null,
       food_name: i.food_name || 'Food',
       servings: r2(pos(i.servings, 1)),
       serving_size_g: r1(pos(i.serving_size_g, 1)),
@@ -765,7 +768,7 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
   const simple = <T extends { id: string }>(
     t: TableName,
     local: T[],
-    toLocal: (r: Remote) => T,
+    toLocal: (r: Remote, existing?: T) => T,
   ): T[] => {
     const res = mergeById<T>(t, local, remote[t], toLocal, (row) => sigOf(t, d, row.id), state);
     changed ||= res.changed;
@@ -782,10 +785,12 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
     created_at: r.created_at ?? now,
     updated_at: r.updated_at ?? now,
   }));
-  d.items = simple<MealItem>('meal_items', d.items, (r) => ({
+  d.items = simple<MealItem>('meal_items', d.items, (r, existing) => ({
     id: r.id,
     meal_id: r.meal_id,
     food_id: r.food_id ?? null,
+    pantry_item_id: r.pantry_item_id ?? null,
+    pantry_used: existing?.pantry_used ?? null,
     food_name: r.food_name,
     servings: num(r.servings, 1),
     serving_size_g: num(r.serving_size_g, 1),

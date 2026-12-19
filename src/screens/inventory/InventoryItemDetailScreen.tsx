@@ -11,6 +11,9 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { Spacing } from '@/theme/tokens';
 import type { RootStackParamList } from '@/types/navigation';
 
+/** Units measured by weight/volume; for anything else ask the weight of one. */
+const WEIGHT_UNITS = ['g', 'gr', 'gram', 'grams', 'kg', 'ml', 'l', 'ltr', 'litre', 'liter', 'oz', 'lb'];
+
 export function InventoryItemDetailScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation();
@@ -26,6 +29,7 @@ export function InventoryItemDetailScreen() {
   const [barcode, setBarcode] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [unit, setUnit] = useState('pcs');
+  const [unitSize, setUnitSize] = useState('');
   const [category, setCategory] = useState('');
   const [calories, setCalories] = useState('');
   const [protein, setProtein] = useState('');
@@ -41,6 +45,7 @@ export function InventoryItemDetailScreen() {
     setBarcode(item.barcode ?? '');
     setQuantity(String(item.quantity));
     setUnit(item.unit);
+    setUnitSize(item.unit_size_g != null ? String(item.unit_size_g) : '');
     setCategory(item.category ?? '');
     setCalories(item.calories != null ? String(item.calories) : '');
     setProtein(item.protein_g != null ? String(item.protein_g) : '');
@@ -76,6 +81,7 @@ export function InventoryItemDetailScreen() {
         carbs_g: carbs ? Number(carbs) : null,
         fat_g: fat ? Number(fat) : null,
         serving_size_g: serving ? Number(serving) : null,
+        unit_size_g: Number(unitSize) > 0 ? Number(unitSize) : null,
       });
       navigation.goBack();
     } catch (e) {
@@ -109,6 +115,15 @@ export function InventoryItemDetailScreen() {
             <Input label="Unit" value={unit} onChangeText={setUnit} />
           </View>
         </View>
+        {!WEIGHT_UNITS.includes(unit.trim().toLowerCase()) ? (
+          <Input
+            label={`Weight of one ${unit.trim() || 'pcs'} (g)`}
+            placeholder="e.g. 50 for one egg"
+            value={unitSize}
+            onChangeText={setUnitSize}
+            keyboardType="decimal-pad"
+          />
+        ) : null}
         <Input label="Category" value={category} onChangeText={setCategory} />
         <Input
           label="Barcode"

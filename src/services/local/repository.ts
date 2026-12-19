@@ -292,6 +292,8 @@ export const localRepo = {
       protein_g: number;
       carbs_g: number;
       fat_g: number;
+      pantry_item_id?: string | null;
+      pantry_used?: number | null;
     }>;
   }): Promise<MealWithItems> {
     const profile = await this.getProfile();

@@ -17,6 +17,13 @@ import type {
   WeightLog,
 } from '@/types/models';
 import { subscribeRemoteChanges } from '@/services/sync/engine';
+import { useInventory } from '@/contexts/InventoryContext';
+import {
+  fetchInventory,
+  matchPantryItem,
+  returnToPantry,
+  takeFromPantry,
+} from '@/services/supabase/inventory';
 import { localRepo } from '@/services/local/repository';
 import { toDateKey } from '@/utils/dates';
 import { WATER_INCREMENT_ML } from '@/constants/config';
@@ -49,6 +56,8 @@ interface AppDataContextValue {
       protein_g: number;
       carbs_g: number;
       fat_g: number;
+      /** Set when the food was picked from the pantry list. */
+      pantry_item_id?: string | null;
     }>;
   }) => Promise<MealWithItems>;
   deleteMeal: (mealId: string) => Promise<void>;
@@ -114,21 +123,52 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     [refresh],
   );
 
+  const { refresh: refreshPantry } = useInventory();
+
+  /**
+   * Logs a meal and takes what was eaten out of the pantry. A food counts as
+   * from the pantry when picked there, or when it has the same barcode or
+   * name as a pantry item.
+   */
   const addMeal = useCallback(
     async (input: Parameters<AppDataContextValue['addMeal']>[0]) => {
-      const meal = await localRepo.createMeal(input);
-      await refresh();
+      const [pantry, foods] = await Promise.all([fetchInventory(), localRepo.getFoods()]);
+      const linked = input.items.map((it) => {
+        if (it.pantry_item_id && pantry.some((p) => p.id === it.pantry_item_id)) return it;
+        const food = it.food_id ? foods.find((f) => f.id === it.food_id) : undefined;
+        const match = matchPantryItem(pantry, { name: it.food_name, barcode: food?.barcode });
+        return { ...it, pantry_item_id: match?.id ?? null };
+      });
+      const changes = await takeFromPantry(
+        linked
+          .filter((it) => it.pantry_item_id)
+          .map((it) => ({ pantryId: it.pantry_item_id!, grams: it.serving_size_g })),
+      );
+      // Each item remembers how much it took, so deleting the meal can return it.
+      const remaining = [...changes];
+      const items = linked.map((it) => {
+        const i = remaining.findIndex((c) => c.pantryId === it.pantry_item_id);
+        const used = i >= 0 ? remaining.splice(i, 1)[0]!.used : null;
+        return { ...it, pantry_used: used };
+      });
+      const meal = await localRepo.createMeal({ ...input, items });
+      await Promise.all([refresh(), changes.length ? refreshPantry() : Promise.resolve()]);
       return meal;
     },
-    [refresh],
+    [refresh, refreshPantry],
   );
 
   const deleteMeal = useCallback(
     async (mealId: string) => {
+      const meal = await localRepo.getMealWithItems(mealId);
+      const back = (meal?.items ?? [])
+        .filter((i) => i.pantry_item_id && (i.pantry_used ?? 0) > 0)
+        .map((i) => ({ pantryId: i.pantry_item_id!, amount: i.pantry_used! }));
+      await returnToPantry(back);
       await localRepo.deleteMeal(mealId);
-      await refresh();
+      await Promise.all([refresh(), back.length ? refreshPantry() : Promise.resolve()]);
     },
-    [refresh],
+    [refresh, refreshPantry],
   );
 
   const addWater = useCallback(

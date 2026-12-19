@@ -13,6 +13,9 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { Radius, Spacing } from '@/theme/tokens';
 import type { RootStackParamList } from '@/types/navigation';
 
+/** Units measured by weight/volume; for anything else ask the weight of one. */
+const WEIGHT_UNITS = ['g', 'gr', 'gram', 'grams', 'kg', 'ml', 'l', 'ltr', 'litre', 'liter', 'oz', 'lb'];
+
 export function AddInventoryItemScreen() {
   const { colors } = useTheme();
   const navigation =
@@ -24,6 +27,7 @@ export function AddInventoryItemScreen() {
   const [barcode, setBarcode] = useState(route.params?.barcode ?? '');
   const [quantity, setQuantity] = useState('1');
   const [unit, setUnit] = useState('pcs');
+  const [unitSize, setUnitSize] = useState('');
   const [category, setCategory] = useState('');
   const [calories, setCalories] = useState('');
   const [protein, setProtein] = useState('');
@@ -51,6 +55,7 @@ export function AddInventoryItemScreen() {
         carbs_g: carbs ? Number(carbs) : null,
         fat_g: fat ? Number(fat) : null,
         serving_size_g: serving ? Number(serving) : 100,
+        unit_size_g: Number(unitSize) > 0 ? Number(unitSize) : null,
         source: barcode.trim() ? 'barcode_manual' : 'manual',
       });
       if (navigation.canGoBack()) navigation.goBack();
@@ -86,6 +91,15 @@ export function AddInventoryItemScreen() {
             <Input label="Unit" value={unit} onChangeText={setUnit} placeholder="pcs" />
           </View>
         </View>
+        {!WEIGHT_UNITS.includes(unit.trim().toLowerCase()) ? (
+          <Input
+            label={`Weight of one ${unit.trim() || 'pcs'} (g)`}
+            placeholder="e.g. 400 for a 400 g can"
+            value={unitSize}
+            onChangeText={setUnitSize}
+            keyboardType="decimal-pad"
+          />
+        ) : null}
         <Input label="Category" placeholder="Optional" value={category} onChangeText={setCategory} />
         <View style={styles.barcodeRow}>
           <View style={{ flex: 1 }}>

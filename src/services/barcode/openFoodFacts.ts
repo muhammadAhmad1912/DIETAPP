@@ -62,6 +62,7 @@ export const openFoodFactsProvider: BarcodeLookupProvider = {
             ? null
             : Math.round(per100.fiber * factor * 10) / 10,
         imageUrl: (product.image_front_small_url as string) || null,
+        packageSizeG: packageGrams(product.product_quantity, product.product_quantity_unit),
         source: 'open_food_facts',
       };
     } catch {
@@ -77,4 +78,14 @@ function parseServingGrams(value: unknown): number {
   if (match) return Number(match[1]);
   const asNum = Number(value);
   return Number.isFinite(asNum) && asNum > 0 ? asNum : 0;
+}
+
+/** Package size in grams/ml from Open Food Facts (e.g. 400 g, 1 l). */
+function packageGrams(qty: unknown, unit: unknown): number | null {
+  const n = typeof qty === 'number' ? qty : parseFloat(String(qty ?? ''));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const u = String(unit ?? 'g').trim().toLowerCase();
+  const factor = u === 'kg' || u === 'l' ? 1000 : u === 'cl' ? 10 : u === 'oz' ? 28.35 : 1;
+  const grams = Math.round(n * factor);
+  return grams > 0 && grams < 100000 ? grams : null;
 }

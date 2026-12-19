@@ -175,3 +175,86 @@ export async function addBoughtItem(
     unit: grams ? 'g' : 'pcs',
   });
 }
+
+// ------------------------------------------------- pantry <-> logged food
+
+/** Grams (or ml) in one of these units. Anything else counts as pieces. */
+const UNIT_GRAMS: Record<string, number> = {
+  g: 1, gr: 1, gram: 1, grams: 1, ml: 1,
+  kg: 1000, l: 1000, ltr: 1000, litre: 1000, liter: 1000,
+  oz: 28.35, lb: 453.6,
+};
+
+/** How much of a pantry item (in its own unit) `grams` of food uses up. */
+export function pantryAmountForGrams(item: InventoryItem, grams: number): number {
+  const perUnit =
+    UNIT_GRAMS[item.unit.trim().toLowerCase()] ??
+    (item.unit_size_g && item.unit_size_g > 0 ? item.unit_size_g : null) ??
+    (item.serving_size_g && item.serving_size_g > 0 ? item.serving_size_g : 100);
+  return Math.round((grams / perUnit) * 100) / 100;
+}
+
+/** Pantry item a logged food comes from: same barcode, else same name. */
+export function matchPantryItem(
+  pantry: InventoryItem[],
+  food: { name: string; barcode?: string | null },
+): InventoryItem | null {
+  const name = food.name.trim().toLowerCase();
+  return (
+    (food.barcode ? pantry.find((p) => p.barcode === food.barcode) : undefined) ??
+    pantry.find((p) => p.name.trim().toLowerCase() === name) ??
+    null
+  );
+}
+
+export type PantryChange = {
+  pantryId: string;
+  name: string;
+  unit: string;
+  used: number;
+  left: number;
+  low_at: number | null;
+};
+
+/** Take eaten food out of the pantry. Returns what was actually taken. */
+export async function takeFromPantry(
+  uses: Array<{ pantryId: string; grams: number }>,
+): Promise<PantryChange[]> {
+  if (!uses.length) return [];
+  const items = await readAll();
+  const now = new Date().toISOString();
+  const out: PantryChange[] = [];
+  for (const use of uses) {
+    const idx = items.findIndex((i) => i.id === use.pantryId);
+    if (idx < 0) continue;
+    const item = items[idx]!;
+    const have = Number(item.quantity) || 0;
+    const used = Math.min(have, pantryAmountForGrams(item, use.grams));
+    const left = Math.round((have - used) * 100) / 100;
+    items[idx] = { ...item, quantity: left, updated_at: now };
+    out.push({ pantryId: item.id, name: item.name, unit: item.unit, used, left, low_at: item.low_at });
+  }
+  await writeAll(items);
+  return out;
+}
+
+/** Put food back (a logged meal was deleted). */
+export async function returnToPantry(uses: Array<{ pantryId: string; amount: number }>) {
+  const valid = uses.filter((u) => u.amount > 0);
+  if (!valid.length) return;
+  const items = await readAll();
+  const now = new Date().toISOString();
+  let touched = false;
+  for (const use of valid) {
+    const idx = items.findIndex((i) => i.id === use.pantryId);
+    if (idx < 0) continue; // item was removed from the pantry since
+    const item = items[idx]!;
+    items[idx] = {
+      ...item,
+      quantity: Math.round((Number(item.quantity) + use.amount) * 100) / 100,
+      updated_at: now,
+    };
+    touched = true;
+  }
+  if (touched) await writeAll(items);
+}

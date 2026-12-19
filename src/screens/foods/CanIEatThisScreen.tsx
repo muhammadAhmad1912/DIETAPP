@@ -162,6 +162,7 @@ export function CanIEatThisScreen() {
         items: [
           {
             food_id: selected.id.startsWith('inv-') ? null : selected.id,
+            pantry_item_id: selected.id.startsWith('inv-') ? selected.id.slice(4) : null,
             food_name: selected.name,
             servings: n.servings,
             serving_size_g: n.serving_size_g,

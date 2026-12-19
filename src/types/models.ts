@@ -91,6 +91,10 @@ export interface MealItem {
   protein_g: number;
   carbs_g: number;
   fat_g: number;
+  /** Pantry item this food came out of (null if not from the pantry). */
+  pantry_item_id?: string | null;
+  /** How much was taken from that pantry item, in its unit (phone only). */
+  pantry_used?: number | null;
   created_at: string;
 }
 

@@ -217,6 +217,7 @@ export function BarcodeScannerScreen() {
         fat_g: product.fatG,
         serving_size_g: product.servingSizeG,
         source: product.source,
+        unit_size_g: product.packageSizeG,
       });
 
       // Also keep food catalog in sync for meal logging
