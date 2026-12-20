@@ -19,6 +19,12 @@ export interface AiFoodEstimateRequest {
   notes?: string;
 }
 
+export interface AiReceiptLine {
+  name: string;
+  quantity: number | null;
+  unit: string | null;
+}
+
 export const aiService = {
   status: 'not_implemented' as AiFeatureStatus,
 
@@ -30,6 +36,15 @@ export const aiService = {
     _request: AiFoodEstimateRequest,
   ): Promise<never> {
     throw new Error('AI food estimation is not implemented yet.');
+  },
+
+  /**
+   * Read a shopping receipt photo into lines. Placeholder: the receipt
+   * screen falls back to typing when this throws. The photo is deleted
+   * right after this call either way.
+   */
+  async readReceipt(_request: { imageUri: string }): Promise<AiReceiptLine[]> {
+    throw new Error('AI receipt reading is not implemented yet.');
   },
 
   async coach(_prompt: string): Promise<never> {

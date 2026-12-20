@@ -14,7 +14,7 @@ import {
   syncNow,
 } from '@/services/sync/engine';
 import type { InventoryItem } from '@/types/database';
-import { getGroceryList, toggleGroceryItem } from '@/services/grocery/groceryList';
+import { syncExpiryReminders } from '@/services/pantry/expiryReminders';
 import { promptLowStock } from '@/services/pantry/lowStock';
 import {
   createInventoryItem,
@@ -40,7 +40,6 @@ interface InventoryContextValue {
     patch: Partial<InventoryDraft> & { quantity?: number },
   ) => Promise<InventoryItem>;
   removeItem: (id: string) => Promise<void>;
-  restock: (item: InventoryItem, amount: number) => Promise<void>;
 }
 
 const InventoryContext = createContext<InventoryContextValue | null>(null);
@@ -66,6 +65,13 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
     }
   }, [user]);
+
+  // Keep expiry reminders in step with the pantry (debounced).
+  useEffect(() => {
+    if (!user) return;
+    const t = setTimeout(() => void syncExpiryReminders(items), 1500);
+    return () => clearTimeout(t);
+  }, [items, user]);
 
   /** Upload/download now, then re-read what is on the phone. */
   const sync = useCallback(async () => {
@@ -131,23 +137,6 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
     [user, refresh, items],
   );
 
-  /** "I bought it": add to the item and tick it off the grocery list. */
-  const restock = useCallback(
-    async (item: InventoryItem, amount: number) => {
-      if (!user) throw new Error('Sign in required');
-      await updateInventoryItem(user.id, item.id, {
-        quantity: Math.round(((Number(item.quantity) || 0) + amount) * 100) / 100,
-      });
-      const list = await getGroceryList();
-      const onList = list?.items.find(
-        (g) => !g.checked && g.name.trim().toLowerCase() === item.name.trim().toLowerCase(),
-      );
-      if (onList) await toggleGroceryItem(onList.id);
-      await refresh();
-    },
-    [user, refresh],
-  );
-
   const removeItem = useCallback(
     async (id: string) => {
       if (!user) throw new Error('Sign in required');
@@ -169,7 +158,6 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
       addFromBarcode,
       updateItem,
       removeItem,
-      restock,
     }),
     [
       items,
@@ -182,7 +170,6 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
       addFromBarcode,
       updateItem,
       removeItem,
-      restock,
     ],
   );
 

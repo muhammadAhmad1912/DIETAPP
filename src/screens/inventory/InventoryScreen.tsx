@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -9,28 +9,38 @@ import {
   StyleSheet,
   TextInput,
   View,
+  type LayoutChangeEvent,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { CompositeNavigationProp } from '@react-navigation/native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
-import Animated, { Easing, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import {
+  Check,
   ChevronRight,
   CircleHelp,
   ClipboardList,
+  Minus,
   Package,
   Plus,
   ScanBarcode,
   Search,
-  ShoppingBasket,
   Star,
   Trash2,
   X,
 } from 'lucide-react-native';
-import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Hairline } from '@/components/ui/Hairline';
@@ -38,13 +48,15 @@ import { IconButton } from '@/components/ui/IconButton';
 import { InventoryAddSheet } from '@/components/ui/InventoryAddSheet';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { FoodTile } from '@/components/foods/FoodTile';
+import { StockBar } from '@/components/pantry/StockBar';
+import { ShoppingView } from '@/components/pantry/ShoppingView';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useInventory } from '@/contexts/InventoryContext';
-import { byStock, formatAmount, stockLevel } from '@/services/supabase/inventory';
-import { StockBar } from '@/components/pantry/StockBar';
-import { RestockSheet } from '@/components/pantry/RestockSheet';
 import { useTheme } from '@/contexts/ThemeContext';
+import { expiryLabel, expiryState } from '@/services/pantry/expiry';
+import { getShoppingList, suggestions, toBuy } from '@/services/shopping/shopping';
+import { byStock, formatAmount, stepFor, stockLevel } from '@/services/supabase/inventory';
 import { Gutter, Spacing } from '@/theme/tokens';
 import type { InventoryItem } from '@/types/database';
 import type { MainTabParamList, RootStackParamList } from '@/types/navigation';
@@ -55,20 +67,164 @@ type InventoryNav = CompositeNavigationProp<
   NativeStackNavigationProp<RootStackParamList>
 >;
 
-const SMOOTH = LinearTransition.duration(240).easing(Easing.out(Easing.cubic));
+const EASE = Easing.out(Easing.cubic);
+const SMOOTH = LinearTransition.duration(240).easing(EASE);
 const ALL = '__all__';
+const EXPIRING = '__expiring__';
+type View_ = 'pantry' | 'shopping';
 
-/** Pantry — what's in your kitchen, searchable, swipe to remove. */
+/** Pantry tab: what's at home, and the shopping list, side by side. */
 export function InventoryScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation<InventoryNav>();
+  const route = useRoute<RouteProp<MainTabParamList, 'Inventory'>>();
   const { user } = useAuth();
+  const { items } = useInventory();
+  const [view, setView] = useState<View_>('pantry');
+  const [toBuyCount, setToBuyCount] = useState(0);
+  const [addOpen, setAddOpen] = useState(false);
+
+  useEffect(() => {
+    const v = route.params?.view;
+    if (v) {
+      setView(v);
+      navigation.setParams({ view: undefined });
+    }
+  }, [route.params?.view, navigation]);
+
+  // Badge: things to buy + running-low suggestions.
+  useEffect(() => {
+    void (async () => {
+      const list = await getShoppingList();
+      setToBuyCount(toBuy(list).length + suggestions(items, list).length);
+    })();
+  }, [items, view]);
+
+  const openAdd = () => {
+    if (!user) {
+      Alert.alert('Sign in required', 'Sign in to manage your pantry.');
+      return;
+    }
+    setAddOpen(true);
+  };
+
+  return (
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={styles.top}>
+        <View style={styles.titleRow}>
+          <AppText variant="titleL" accessibilityRole="header">
+            {view === 'pantry' ? 'Pantry' : 'Shopping'}
+          </AppText>
+          <View style={styles.titleActions}>
+            <IconButton
+              icon={ScanBarcode}
+              accessibilityLabel="Scan a barcode into your pantry"
+              onPress={() => navigation.navigate('BarcodeScanner', { mode: 'inventory' })}
+            />
+            <IconButton icon={Plus} tone="ink" accessibilityLabel="Add to pantry" onPress={openAdd} />
+          </View>
+        </View>
+        <Segment
+          value={view}
+          onChange={(v) => {
+            void Haptics.selectionAsync();
+            setView(v);
+          }}
+          shoppingCount={toBuyCount}
+        />
+      </View>
+
+      {view === 'pantry' ? (
+        <Animated.View key="pantry" entering={FadeIn.duration(200).easing(EASE)} style={{ flex: 1 }}>
+          <PantryList onOpenAdd={openAdd} onShowShopping={() => setView('shopping')} />
+        </Animated.View>
+      ) : (
+        <Animated.View key="shopping" entering={FadeIn.duration(200).easing(EASE)} style={{ flex: 1 }}>
+          <ShoppingView bottomPad={90} />
+        </Animated.View>
+      )}
+
+      <InventoryAddSheet
+        visible={addOpen}
+        onClose={() => setAddOpen(false)}
+        onAddManual={() => {
+          setAddOpen(false);
+          navigation.navigate('AddInventoryItem');
+        }}
+        onScanBarcode={() => {
+          setAddOpen(false);
+          navigation.navigate('BarcodeScanner', { mode: 'inventory' });
+        }}
+        onScanReceipt={() => {
+          setAddOpen(false);
+          navigation.navigate('ReceiptScan');
+        }}
+      />
+    </SafeAreaView>
+  );
+}
+
+function Segment({
+  value,
+  onChange,
+  shoppingCount,
+}: {
+  value: View_;
+  onChange: (v: View_) => void;
+  shoppingCount: number;
+}) {
+  const { colors } = useTheme();
+  const [w, setW] = useState(0);
+  const x = useSharedValue(0);
+  useEffect(() => {
+    x.value = withTiming(value === 'pantry' ? 0 : 1, { duration: 240, easing: EASE });
+  }, [value, x]);
+  const pill = useAnimatedStyle(() => ({
+    width: w / 2 - 4,
+    transform: [{ translateX: x.value * (w / 2) }],
+  }));
+  return (
+    <View
+      onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}
+      style={[styles.segment, { backgroundColor: colors.surface }]}
+      accessibilityRole="tablist"
+    >
+      {w > 0 ? <Animated.View style={[styles.segmentPill, { backgroundColor: colors.ink }, pill]} /> : null}
+      {(['pantry', 'shopping'] as const).map((v) => {
+        const active = v === value;
+        return (
+          <Pressable
+            key={v}
+            onPress={() => onChange(v)}
+            style={styles.segmentBtn}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+          >
+            <AppText variant="labelM" color={active ? colors.onInk : colors.textSecondary}>
+              {v === 'pantry' ? 'At home' : 'Shopping list'}
+            </AppText>
+            {v === 'shopping' && shoppingCount > 0 ? (
+              <View style={[styles.badge, { backgroundColor: active ? colors.lime : colors.carbs }]}>
+                <AppText variant="labelS" color={colors.onLime} tabular>
+                  {shoppingCount}
+                </AppText>
+              </View>
+            ) : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function PantryList({ onOpenAdd, onShowShopping }: { onOpenAdd: () => void; onShowShopping: () => void }) {
+  const { colors } = useTheme();
+  const navigation = useNavigation<InventoryNav>();
   const { favorites, toggleFavoriteFood } = useAppData();
-  const { items, loading, syncing, error, sync, removeItem, restock } = useInventory();
-  const [restocking, setRestocking] = useState<InventoryItem | null>(null);
+  const { items, loading, syncing, error, sync, removeItem, updateItem } = useInventory();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string>(ALL);
-  const [addOpen, setAddOpen] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
 
   const isFavoriteItem = (item: InventoryItem) =>
     favorites.some(
@@ -86,10 +242,18 @@ export function InventoryScreen() {
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
   }, [items]);
 
+  const expiringCount = items.filter((i) => {
+    const s = expiryState(i.expiry_date);
+    return s === 'expired' || s === 'today' || s === 'soon';
+  }).length;
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (category !== ALL && item.category?.trim() !== category) return false;
+    const list = items.filter((item) => {
+      if (category === EXPIRING) {
+        const s = expiryState(item.expiry_date);
+        if (!(s === 'expired' || s === 'today' || s === 'soon')) return false;
+      } else if (category !== ALL && item.category?.trim() !== category) return false;
       if (!q) return true;
       return (
         item.name.toLowerCase().includes(q) ||
@@ -97,82 +261,35 @@ export function InventoryScreen() {
         (item.barcode?.includes(q) ?? false) ||
         (item.category?.toLowerCase().includes(q) ?? false)
       );
-    }).sort(byStock);
+    });
+    if (category === EXPIRING) {
+      return list.sort((a, b) => (a.expiry_date ?? '').localeCompare(b.expiry_date ?? ''));
+    }
+    return list.sort(byStock);
   }, [items, query, category]);
 
-  const withMacros = items.filter((i) => i.calories != null).length;
   const lowItems = items.filter((i) => stockLevel(i) !== 'ok');
-
-  const openAdd = () => {
-    if (!user) {
-      Alert.alert('Sign in required', 'Sign in to manage your pantry.');
-      return;
-    }
-    setAddOpen(true);
-  };
+  const grouped = !query.trim() && category === ALL;
 
   const header = (
     <View>
-      <View style={styles.titleRow}>
-        <AppText variant="titleL" accessibilityRole="header">
-          Pantry
-        </AppText>
-        <View style={styles.titleActions}>
-          <IconButton
-            icon={ScanBarcode}
-            accessibilityLabel="Scan a barcode into your pantry"
-            onPress={() => navigation.navigate('BarcodeScanner', { mode: 'inventory' })}
-          />
-          <IconButton icon={Plus} tone="ink" accessibilityLabel="Add to pantry" onPress={openAdd} />
-        </View>
-      </View>
-
       <View style={styles.bigRow}>
         <AppText variant="displayL" tabular>
           {items.length}
         </AppText>
         <AppText variant="body" muted>
-          {items.length === 1 ? 'food in stock' : 'foods in stock'}
+          {items.length === 1 ? 'food at home' : 'foods at home'}
         </AppText>
       </View>
       <AppText variant="labelM" muted style={styles.subline}>
-        {syncing
-          ? 'Syncing with your account…'
-          : items.length
-            ? `${withMacros} with nutrition · pull down to sync`
-            : 'Synced to your account'}
+        {syncing ? 'Syncing with your account…' : 'Tap an amount to change it · pull down to sync'}
       </AppText>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.shortcuts}
-        style={styles.bleed}
-      >
-        {[
-          { label: 'Grocery list', Icon: ShoppingBasket, tint: colors.carbs, onPress: () => navigation.navigate('GroceryList') },
-          { label: 'Meal planner', Icon: ClipboardList, tint: colors.protein, onPress: () => navigation.navigate('MealPlanner') },
-          { label: 'Can I eat this?', Icon: CircleHelp, tint: colors.fat, onPress: () => navigation.navigate('CanIEatThis') },
-        ].map((s) => (
-          <PressableScale
-            key={s.label}
-            accessibilityRole="button"
-            onPress={s.onPress}
-            style={[styles.shortcut, { backgroundColor: colors.surface }]}
-          >
-            <View style={[styles.shortcutIcon, { backgroundColor: `${s.tint}24` }]}>
-              <s.Icon size={15} color={s.tint} strokeWidth={2.2} />
-            </View>
-            <AppText variant="labelM">{s.label}</AppText>
-          </PressableScale>
-        ))}
-      </ScrollView>
 
       {lowItems.length > 0 ? (
         <PressableScale
-          onPress={() => navigation.navigate('RunningLow')}
+          onPress={onShowShopping}
           accessibilityRole="button"
-          accessibilityLabel={`${lowItems.length} running low. Open to choose what to buy`}
+          accessibilityLabel={`${lowItems.length} running low. Open the shopping list`}
           style={[styles.lowCard, { backgroundColor: `${colors.carbs}24` }]}
         >
           <View style={[styles.lowIcon, { backgroundColor: colors.carbs }]}>
@@ -189,6 +306,30 @@ export function InventoryScreen() {
           <ChevronRight size={20} color={colors.textSecondary} strokeWidth={2} />
         </PressableScale>
       ) : null}
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.shortcuts}
+        style={styles.bleed}
+      >
+        {[
+          { label: 'Meal planner', Icon: ClipboardList, tint: colors.protein, onPress: () => navigation.navigate('MealPlanner') },
+          { label: 'Can I eat this?', Icon: CircleHelp, tint: colors.fat, onPress: () => navigation.navigate('CanIEatThis') },
+        ].map((s) => (
+          <PressableScale
+            key={s.label}
+            accessibilityRole="button"
+            onPress={s.onPress}
+            style={[styles.shortcut, { backgroundColor: colors.surface }]}
+          >
+            <View style={[styles.shortcutIcon, { backgroundColor: `${s.tint}24` }]}>
+              <s.Icon size={15} color={s.tint} strokeWidth={2.2} />
+            </View>
+            <AppText variant="labelM">{s.label}</AppText>
+          </PressableScale>
+        ))}
+      </ScrollView>
 
       {items.length > 0 ? (
         <View style={[styles.field, { backgroundColor: colors.surface }]}>
@@ -210,15 +351,16 @@ export function InventoryScreen() {
         </View>
       ) : null}
 
-      {categories.length > 1 ? (
+      {categories.length > 0 || expiringCount > 0 ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.cats}
           style={styles.bleed}
         >
-          {[ALL, ...categories].map((c) => {
+          {[ALL, ...(expiringCount ? [EXPIRING] : []), ...categories].map((c) => {
             const active = c === category;
+            const label = c === ALL ? 'All' : c === EXPIRING ? `Expiring soon · ${expiringCount}` : c;
             return (
               <Pressable
                 key={c}
@@ -227,11 +369,17 @@ export function InventoryScreen() {
                 accessibilityState={{ selected: active }}
                 style={[
                   styles.cat,
-                  { backgroundColor: active ? colors.ink : 'transparent', borderColor: active ? colors.ink : colors.border },
+                  {
+                    backgroundColor: active ? colors.ink : c === EXPIRING ? `${colors.danger}14` : 'transparent',
+                    borderColor: active ? colors.ink : c === EXPIRING ? `${colors.danger}55` : colors.border,
+                  },
                 ]}
               >
-                <AppText variant="labelM" color={active ? colors.onInk : colors.textSecondary}>
-                  {c === ALL ? 'All' : c}
+                <AppText
+                  variant="labelM"
+                  color={active ? colors.onInk : c === EXPIRING ? colors.danger : colors.textSecondary}
+                >
+                  {label}
                 </AppText>
               </Pressable>
             );
@@ -247,112 +395,99 @@ export function InventoryScreen() {
 
       {filtered.length > 0 ? (
         <AppText variant="overline" muted style={styles.listLabel}>
-          {query.trim() || category !== ALL
+          {!grouped
             ? `${filtered.length} match${filtered.length === 1 ? '' : 'es'}`
             : stockLevel(filtered[0]!) !== 'ok'
               ? 'Running low'
-              : 'In stock'}
+              : 'Plenty'}
         </AppText>
       ) : null}
     </View>
   );
 
   return (
-    <Screen padded={false}>
-      <FlatList
-        data={filtered}
-        keyExtractor={(item) => item.id}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.list}
-        ListHeaderComponent={header}
-        refreshControl={
-          <RefreshControl
-            refreshing={loading || syncing}
-            onRefresh={() => void sync()}
-            tintColor={colors.primary}
-          />
-        }
-        ListEmptyComponent={
-          loading ? undefined : query.trim() || category !== ALL ? (
-            <AppText variant="body" muted style={styles.noMatch}>
-              Nothing matches “{query.trim() || category}”.
-            </AppText>
-          ) : (
-            <View style={styles.empty}>
-              <View style={[styles.emptyIcon, { backgroundColor: colors.surface }]}>
-                <Package size={30} color={colors.carbs} strokeWidth={1.8} />
-              </View>
-              <AppText variant="titleM" style={{ textAlign: 'center' }}>
-                Your pantry is empty
-              </AppText>
-              <AppText variant="body" muted style={{ textAlign: 'center' }}>
-                Add what's in your kitchen and it shows up when you log meals.
-              </AppText>
-              <Button title="Add food" variant="accent" onPress={openAdd} style={{ marginTop: Spacing.md }} />
+    <FlatList
+      data={filtered}
+      keyExtractor={(item) => item.id}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.list}
+      ListHeaderComponent={header}
+      refreshControl={
+        <RefreshControl refreshing={loading || syncing} onRefresh={() => void sync()} tintColor={colors.primary} />
+      }
+      ListEmptyComponent={
+        loading ? undefined : query.trim() || category !== ALL ? (
+          <AppText variant="body" muted style={styles.noMatch}>
+            Nothing matches.
+          </AppText>
+        ) : (
+          <View style={styles.empty}>
+            <View style={[styles.emptyIcon, { backgroundColor: colors.surface }]}>
+              <Package size={30} color={colors.carbs} strokeWidth={1.8} />
             </View>
-          )
-        }
-        renderItem={({ item, index }) => (
-          <Animated.View layout={SMOOTH} exiting={FadeOut.duration(160)}>
-            {index > 0 &&
-            !query.trim() &&
-            category === ALL &&
-            stockLevel(item) === 'ok' &&
-            stockLevel(filtered[index - 1]!) !== 'ok' ? (
-              <AppText variant="overline" muted style={styles.groupLabel}>
-                In stock
-              </AppText>
-            ) : index > 0 ? (
-              <Hairline style={{ marginLeft: 58 }} />
-            ) : null}
-            <PantryRow
-              onRestock={() => setRestocking(item)}
-              item={item}
-              favorite={isFavoriteItem(item)}
-              onOpen={() => navigation.navigate('InventoryItemDetail', { itemId: item.id })}
-              onToggleFavorite={() =>
-                void toggleFavoriteFood({ ...inventoryToFood(item), is_favorite: isFavoriteItem(item) })
-              }
-              onDelete={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                void removeItem(item.id);
-              }}
-            />
-          </Animated.View>
-        )}
-      />
-
-      <RestockSheet item={restocking} onClose={() => setRestocking(null)} onRestock={restock} />
-
-      <InventoryAddSheet
-        visible={addOpen}
-        onClose={() => setAddOpen(false)}
-        onAddManual={() => {
-          setAddOpen(false);
-          navigation.navigate('AddInventoryItem');
-        }}
-        onScanBarcode={() => {
-          setAddOpen(false);
-          navigation.navigate('BarcodeScanner', { mode: 'inventory' });
-        }}
-      />
-    </Screen>
+            <AppText variant="titleM" style={{ textAlign: 'center' }}>
+              Your pantry is empty
+            </AppText>
+            <AppText variant="body" muted style={{ textAlign: 'center' }}>
+              Scan what's in your kitchen and it shows up when you log meals.
+            </AppText>
+            <Button title="Add food" variant="accent" onPress={onOpenAdd} style={{ marginTop: Spacing.md }} />
+          </View>
+        )
+      }
+      renderItem={({ item, index }) => (
+        <Animated.View layout={SMOOTH} exiting={FadeOut.duration(160)}>
+          {index > 0 && grouped && stockLevel(item) === 'ok' && stockLevel(filtered[index - 1]!) !== 'ok' ? (
+            <AppText variant="overline" muted style={styles.groupLabel}>
+              Plenty
+            </AppText>
+          ) : index > 0 ? (
+            <Hairline style={{ marginLeft: 58 }} />
+          ) : null}
+          <PantryRow
+            item={item}
+            favorite={isFavoriteItem(item)}
+            editing={editing === item.id}
+            onEdit={(on) => setEditing(on ? item.id : null)}
+            onStep={(dir) => {
+              const qty = Number(item.quantity) || 0;
+              const s = stepFor(item, qty);
+              const next = Math.max(0, Math.round((qty + dir * s) * 100) / 100);
+              void Haptics.selectionAsync();
+              void updateItem(item.id, { quantity: next });
+            }}
+            onOpen={() => navigation.navigate('InventoryItemDetail', { itemId: item.id })}
+            onToggleFavorite={() =>
+              void toggleFavoriteFood({ ...inventoryToFood(item), is_favorite: isFavoriteItem(item) })
+            }
+            onDelete={() => {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              void removeItem(item.id);
+            }}
+          />
+        </Animated.View>
+      )}
+    />
   );
 }
 
 function PantryRow({
   item,
   favorite,
-  onRestock,
+  editing,
+  onEdit,
+  onStep,
   onOpen,
   onToggleFavorite,
   onDelete,
 }: {
   item: InventoryItem;
   favorite: boolean;
-  onRestock: () => void;
+  editing: boolean;
+  onEdit: (on: boolean) => void;
+  onStep: (dir: 1 | -1) => void;
   onOpen: () => void;
   onToggleFavorite: () => void;
   onDelete: () => void;
@@ -362,6 +497,18 @@ function PantryRow({
   const level = stockLevel(item);
   const low = level === 'low';
   const out = level === 'out';
+  const exp = expiryState(item.expiry_date);
+  const expColor = exp === 'expired' || exp === 'today' ? colors.danger : exp === 'soon' ? colors.carbs : null;
+
+  // Close the stepper a few seconds after the last tap.
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touch = () => {
+    if (idle.current) clearTimeout(idle.current);
+    idle.current = setTimeout(() => onEdit(false), 3500);
+  };
+  useEffect(() => () => {
+    if (idle.current) clearTimeout(idle.current);
+  }, []);
 
   return (
     <ReanimatedSwipeable
@@ -394,78 +541,109 @@ function PantryRow({
           <Image source={{ uri: item.image_url }} style={styles.thumb} />
         ) : (
           <FoodTile
-            food={{
-              name: item.name,
-              protein_g: item.protein_g ?? 0,
-              carbs_g: item.carbs_g ?? 0,
-              fat_g: item.fat_g ?? 0,
-            }}
+            food={{ name: item.name, protein_g: item.protein_g ?? 0, carbs_g: item.carbs_g ?? 0, fat_g: item.fat_g ?? 0 }}
           />
         )}
         <View style={{ flex: 1, gap: 2 }}>
           <AppText variant="bodyL" numberOfLines={1}>
             {item.name}
           </AppText>
-          <AppText variant="labelS" faint numberOfLines={1} tabular>
-            {[
-              item.brand,
-              item.calories != null ? `${Math.round(item.calories)} kcal` : 'No nutrition yet',
-              item.protein_g != null ? `${Math.round(item.protein_g)} g protein` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </AppText>
+          {expColor && item.expiry_date ? (
+            <AppText variant="labelS" color={expColor} numberOfLines={1}>
+              {expiryLabel(item.expiry_date)}
+            </AppText>
+          ) : (
+            <AppText variant="labelS" faint numberOfLines={1} tabular>
+              {[
+                item.brand,
+                item.calories != null ? `${Math.round(item.calories)} kcal` : null,
+                item.expiry_date ? expiryLabel(item.expiry_date) : null,
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'No nutrition yet'}
+            </AppText>
+          )}
           <View style={{ marginTop: 4 }}>
             <StockBar item={item} />
           </View>
         </View>
-        <Pressable
-          onPress={onToggleFavorite}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel={favorite ? 'Remove from favorites' : 'Add to favorites'}
-        >
-          <Star
-            size={19}
-            color={favorite ? colors.carbs : colors.textTertiary}
-            fill={favorite ? colors.carbs : 'transparent'}
-            strokeWidth={1.9}
-          />
-        </Pressable>
-        <View
-          style={[
-            styles.qty,
-            {
-              backgroundColor: out ? `${colors.danger}1F` : low ? `${colors.carbs}2E` : colors.surface,
-            },
-          ]}
-        >
-          <AppText
-            variant="labelM"
-            tabular
-            color={out ? colors.danger : colors.text}
-          >
-            {out ? 'Out' : formatAmount(qty, item.unit)}
-          </AppText>
-        </View>
-        {low || out ? (
+        {editing ? null : (
           <Pressable
-            onPress={onRestock}
-            hitSlop={8}
+            onPress={onToggleFavorite}
+            hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel={`I bought ${item.name}`}
-            style={[styles.restock, { backgroundColor: colors.lime }]}
+            accessibilityLabel={favorite ? 'Remove from favorites' : 'Add to favorites'}
           >
-            <Plus size={16} color={colors.onLime} strokeWidth={2.4} />
+            <Star
+              size={19}
+              color={favorite ? colors.carbs : colors.textTertiary}
+              fill={favorite ? colors.carbs : 'transparent'}
+              strokeWidth={1.9}
+            />
           </Pressable>
-        ) : null}
+        )}
+        {editing ? (
+          <Animated.View
+            entering={FadeIn.duration(160).easing(EASE)}
+            style={[styles.stepper, { backgroundColor: colors.surface }]}
+          >
+            <Pressable
+              onPress={() => {
+                touch();
+                onStep(-1);
+              }}
+              style={styles.stepBtn}
+              hitSlop={6}
+              accessibilityLabel={`Less ${item.name}`}
+            >
+              <Minus size={15} color={colors.text} strokeWidth={2.4} />
+            </Pressable>
+            <AppText variant="labelM" tabular style={styles.stepValue} color={out ? colors.danger : colors.text}>
+              {formatAmount(qty, item.unit)}
+            </AppText>
+            <Pressable
+              onPress={() => {
+                touch();
+                onStep(1);
+              }}
+              style={styles.stepBtn}
+              hitSlop={6}
+              accessibilityLabel={`More ${item.name}`}
+            >
+              <Plus size={15} color={colors.text} strokeWidth={2.4} />
+            </Pressable>
+            <Pressable onPress={() => onEdit(false)} style={styles.stepBtn} hitSlop={6} accessibilityLabel="Done">
+              <Check size={15} color={colors.primary} strokeWidth={2.6} />
+            </Pressable>
+          </Animated.View>
+        ) : (
+          <Pressable
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onEdit(true);
+              touch();
+            }}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={`${item.name}: ${formatAmount(qty, item.unit)}. Change amount`}
+            style={[
+              styles.qty,
+              { backgroundColor: out ? `${colors.danger}1F` : low ? `${colors.carbs}2E` : colors.surface },
+            ]}
+          >
+            <AppText variant="labelM" tabular color={out ? colors.danger : colors.text}>
+              {out ? 'Out' : formatAmount(qty, item.unit)}
+            </AppText>
+          </Pressable>
+        )}
       </Pressable>
     </ReanimatedSwipeable>
   );
 }
 
 const styles = StyleSheet.create({
-  list: { paddingHorizontal: Gutter, paddingBottom: Spacing.xxl },
+  top: { paddingHorizontal: Gutter, paddingBottom: Spacing.sm },
+  list: { paddingHorizontal: Gutter, paddingBottom: Spacing.xxl + 90 },
   bleed: { marginHorizontal: -Gutter, flexGrow: 0 },
   titleRow: {
     flexDirection: 'row',
@@ -475,9 +653,23 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   titleActions: { flexDirection: 'row', gap: 10 },
-  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  subline: { marginTop: 2, marginBottom: Spacing.lg },
-  shortcuts: { gap: 10, paddingHorizontal: Gutter },
+  segment: { flexDirection: 'row', height: 42, borderRadius: 21, padding: 2 },
+  segmentPill: { position: 'absolute', top: 2, left: 2, bottom: 2, borderRadius: 19 },
+  segmentBtn: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
+  badge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center' },
+  bigRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: Spacing.md },
+  subline: { marginTop: 2 },
+  lowCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    marginTop: Spacing.md,
+  },
+  lowIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  shortcuts: { gap: 10, paddingHorizontal: Gutter, paddingTop: Spacing.md },
   shortcut: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -487,13 +679,7 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
   },
-  shortcutIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  shortcutIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   field: {
     height: 52,
     borderRadius: 26,
@@ -501,7 +687,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 18,
     gap: 10,
-    marginTop: Spacing.lg,
+    marginTop: Spacing.md,
   },
   input: { flex: 1, fontSize: 16, paddingVertical: 0 },
   cats: { gap: 8, paddingHorizontal: Gutter, paddingTop: Spacing.md },
@@ -514,21 +700,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   listLabel: { marginTop: Spacing.xl, marginBottom: Spacing.xs },
+  groupLabel: { marginTop: Spacing.lg, marginBottom: Spacing.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
   thumb: { width: 44, height: 44, borderRadius: 14 },
-  lowCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    marginTop: Spacing.md,
-  },
-  lowIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  groupLabel: { marginTop: Spacing.lg, marginBottom: Spacing.xs },
-  restock: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  qty: { minWidth: 56, height: 30, paddingHorizontal: 10, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  qty: { minWidth: 56, height: 32, paddingHorizontal: 10, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  stepper: { flexDirection: 'row', alignItems: 'center', height: 34, borderRadius: 17 },
+  stepBtn: { width: 32, height: 34, alignItems: 'center', justifyContent: 'center' },
+  stepValue: { minWidth: 54, textAlign: 'center' },
   swipeAction: {
     width: 96,
     marginVertical: 6,

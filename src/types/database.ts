@@ -30,6 +30,8 @@ export interface Database {
           expiry_date: string | null;
           low_at: number | null;
           unit_size_g: number | null;
+          usual_qty: number | null;
+          shop_skip: boolean;
           deleted_at: string | null;
           created_at: string;
           updated_at: string;
@@ -54,6 +56,8 @@ export interface Database {
           expiry_date?: string | null;
           low_at?: number | null;
           unit_size_g?: number | null;
+          usual_qty?: number | null;
+          shop_skip?: boolean;
           deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -78,6 +82,8 @@ export interface Database {
           expiry_date?: string | null;
           low_at?: number | null;
           unit_size_g?: number | null;
+          usual_qty?: number | null;
+          shop_skip?: boolean;
           deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;

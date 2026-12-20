@@ -12,6 +12,7 @@ import { useMealDraft } from '@/contexts/MealDraftContext';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { lookupBarcode } from '@/services/barcode';
+import { expiryLabel, parseGs1, suggestExpiry } from '@/services/pantry/expiry';
 import { localRepo } from '@/services/local/repository';
 import { findByBarcode } from '@/services/supabase/inventory';
 import { Spacing } from '@/theme/tokens';
@@ -87,8 +88,14 @@ export function BarcodeScannerScreen() {
     });
   };
 
-  const showAdded = (item: { name: string; quantity: number; unit: string }) => {
-    Alert.alert('In your pantry', `${item.name}: now ${item.quantity} ${item.unit}`, [
+  const showAdded = (item: {
+    name: string;
+    quantity: number;
+    unit: string;
+    expiry_date?: string | null;
+  }) => {
+    const exp = item.expiry_date ? `\n${expiryLabel(item.expiry_date)}` : '';
+    Alert.alert('In your pantry', `${item.name}: now ${item.quantity} ${item.unit}${exp}`, [
       {
         text: 'Scan another',
         onPress: () => {
@@ -106,9 +113,16 @@ export function BarcodeScannerScreen() {
     ]);
   };
 
-  const onBarcode = async ({ data }: { data: string }) => {
+  const onBarcode = async ({ data: raw, type }: { data: string; type?: string }) => {
     if (locked) return;
-    if (isDuplicateScan(data)) return;
+    if (isDuplicateScan(raw)) return;
+
+    // Square GS1 codes (DataMatrix / QR) can carry the expiry date too.
+    const gs1 = parseGs1(raw);
+    const square = /qr|data.?matrix/i.test(type ?? '');
+    if (square && !gs1?.gtin) return; // Some other QR code: ignore it.
+    const data = gs1?.gtin ?? raw;
+    const scannedExpiry = gs1?.expiry ?? null;
 
     setLocked(true);
 
@@ -117,7 +131,12 @@ export function BarcodeScannerScreen() {
       const known = await findByBarcode(data);
       if (known) {
         try {
-          const item = await addFromBarcode({ name: known.name, barcode: data, quantity: 1 });
+          const item = await addFromBarcode({
+            name: known.name,
+            barcode: data,
+            quantity: 1,
+            expiry_date: scannedExpiry ?? suggestExpiry(known.name, known.category),
+          });
           showAdded(item);
         } catch (e) {
           Alert.alert('Error', e instanceof Error ? e.message : 'Could not add this item.');
@@ -218,6 +237,7 @@ export function BarcodeScannerScreen() {
         serving_size_g: product.servingSizeG,
         source: product.source,
         unit_size_g: product.packageSizeG,
+        expiry_date: scannedExpiry ?? suggestExpiry(product.name, null),
       });
 
       // Also keep food catalog in sync for meal logging
@@ -241,7 +261,7 @@ export function BarcodeScannerScreen() {
           style={StyleSheet.absoluteFill}
           facing="back"
           barcodeScannerSettings={{
-            barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128'],
+            barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'datamatrix', 'qr'],
           }}
           onBarcodeScanned={locked ? undefined : onBarcode}
         />

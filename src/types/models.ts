@@ -193,6 +193,13 @@ export interface GroceryItem {
   manual?: boolean;
   /** Optional free-text note / quantity (for manual items). */
   note?: string | null;
+  /** Amount to buy, in `unit` (e.g. 12 pcs, 1000 g). */
+  quantity?: number | null;
+  unit?: string | null;
+  /** Pantry item this restocks when ticked off. */
+  pantry_item_id?: string | null;
+  /** When it was ticked off as bought (phone only). */
+  bought_at?: string | null;
 }
 
 export interface GroceryList {

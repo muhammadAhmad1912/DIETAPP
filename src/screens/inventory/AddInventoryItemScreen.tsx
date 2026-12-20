@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -10,6 +10,8 @@ import { Card } from '@/components/ui/Card';
 import { Icon, Icons } from '@/components/ui/Icon';
 import { useInventory } from '@/contexts/InventoryContext';
 import { defaultLowAt } from '@/services/supabase/inventory';
+import { ExpiryField } from '@/components/pantry/ExpiryField';
+import { suggestExpiry } from '@/services/pantry/expiry';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Radius, Spacing } from '@/theme/tokens';
 import type { RootStackParamList } from '@/types/navigation';
@@ -30,6 +32,8 @@ export function AddInventoryItemScreen() {
   const [unit, setUnit] = useState('pcs');
   const [unitSize, setUnitSize] = useState('');
   const [lowAt, setLowAt] = useState('');
+  const [expiry, setExpiry] = useState<string | null>(null);
+  const [expiryTouched, setExpiryTouched] = useState(false);
   const [category, setCategory] = useState('');
   const [calories, setCalories] = useState('');
   const [protein, setProtein] = useState('');
@@ -37,6 +41,10 @@ export function AddInventoryItemScreen() {
   const [fat, setFat] = useState('');
   const [serving, setServing] = useState('100');
   const [loading, setLoading] = useState(false);
+  // Fresh food gets its usual shelf life filled in until you pick a date.
+  useEffect(() => {
+    if (!expiryTouched) setExpiry(suggestExpiry(name, category));
+  }, [name, category, expiryTouched]);
 
   const save = async () => {
     if (!name.trim()) {
@@ -59,6 +67,7 @@ export function AddInventoryItemScreen() {
         serving_size_g: serving ? Number(serving) : 100,
         unit_size_g: Number(unitSize) > 0 ? Number(unitSize) : null,
         low_at: lowAt.trim() !== '' && Number(lowAt) >= 0 ? Number(lowAt) : null,
+        expiry_date: expiry,
         source: barcode.trim() ? 'barcode_manual' : 'manual',
       });
       if (navigation.canGoBack()) navigation.goBack();
@@ -109,6 +118,15 @@ export function AddInventoryItemScreen() {
           value={lowAt}
           onChangeText={setLowAt}
           keyboardType="decimal-pad"
+        />
+        <ExpiryField
+          value={expiry}
+          name={name}
+          category={category}
+          onChange={(d) => {
+            setExpiryTouched(true);
+            setExpiry(d);
+          }}
         />
         <Input label="Category" placeholder="Optional" value={category} onChangeText={setCategory} />
         <View style={styles.barcodeRow}>

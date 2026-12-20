@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { useInventory } from '@/contexts/InventoryContext';
+import { ExpiryField } from '@/components/pantry/ExpiryField';
 import { defaultLowAt } from '@/services/supabase/inventory';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Spacing } from '@/theme/tokens';
@@ -32,6 +33,7 @@ export function InventoryItemDetailScreen() {
   const [unit, setUnit] = useState('pcs');
   const [unitSize, setUnitSize] = useState('');
   const [lowAt, setLowAt] = useState('');
+  const [expiry, setExpiry] = useState<string | null>(null);
   const [category, setCategory] = useState('');
   const [calories, setCalories] = useState('');
   const [protein, setProtein] = useState('');
@@ -49,6 +51,7 @@ export function InventoryItemDetailScreen() {
     setUnit(item.unit);
     setUnitSize(item.unit_size_g != null ? String(item.unit_size_g) : '');
     setLowAt(item.low_at != null ? String(item.low_at) : '');
+    setExpiry(item.expiry_date ?? null);
     setCategory(item.category ?? '');
     setCalories(item.calories != null ? String(item.calories) : '');
     setProtein(item.protein_g != null ? String(item.protein_g) : '');
@@ -86,6 +89,7 @@ export function InventoryItemDetailScreen() {
         serving_size_g: serving ? Number(serving) : null,
         unit_size_g: Number(unitSize) > 0 ? Number(unitSize) : null,
         low_at: lowAt.trim() !== '' && Number(lowAt) >= 0 ? Number(lowAt) : null,
+        expiry_date: expiry,
       });
       navigation.goBack();
     } catch (e) {
@@ -135,6 +139,7 @@ export function InventoryItemDetailScreen() {
           onChangeText={setLowAt}
           keyboardType="decimal-pad"
         />
+        <ExpiryField value={expiry} name={name} category={category} onChange={setExpiry} />
         <Input label="Category" value={category} onChangeText={setCategory} />
         <Input
           label="Barcode"

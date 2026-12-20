@@ -1,7 +1,7 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronRight, PencilLine, ScanBarcode, type LucideIcon } from 'lucide-react-native';
+import { ChevronRight, PencilLine, ReceiptText, ScanBarcode, type LucideIcon } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Hairline } from '@/components/ui/Hairline';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -12,10 +12,17 @@ interface InventoryAddSheetProps {
   onClose: () => void;
   onAddManual: () => void;
   onScanBarcode: () => void;
+  onScanReceipt?: () => void;
 }
 
 /** Bottom sheet: add to pantry by barcode (fast) or by hand. */
-export function InventoryAddSheet({ visible, onClose, onAddManual, onScanBarcode }: InventoryAddSheetProps) {
+export function InventoryAddSheet({
+  visible,
+  onClose,
+  onAddManual,
+  onScanBarcode,
+  onScanReceipt,
+}: InventoryAddSheetProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -34,6 +41,17 @@ export function InventoryAddSheet({ visible, onClose, onAddManual, onScanBarcode
       tint: colors.carbs,
       onPress: onAddManual,
     },
+    ...(onScanReceipt
+      ? [
+          {
+            title: 'Scan a receipt',
+            sub: 'Add a whole shop at once',
+            icon: ReceiptText,
+            tint: colors.protein,
+            onPress: onScanReceipt,
+          },
+        ]
+      : []),
   ];
 
   return (

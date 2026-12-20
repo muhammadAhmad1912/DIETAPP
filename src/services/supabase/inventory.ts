@@ -26,6 +26,8 @@ export type InventoryDraft = {
   expiry_date?: string | null;
   low_at?: number | null;
   unit_size_g?: number | null;
+  usual_qty?: number | null;
+  shop_skip?: boolean;
 };
 
 async function readAll(): Promise<InventoryItem[]> {
@@ -77,6 +79,7 @@ export async function upsertInventoryFromBarcode(
         expiry_date: draft.expiry_date ?? ex.expiry_date,
         low_at: draft.low_at ?? ex.low_at,
         unit_size_g: draft.unit_size_g ?? ex.unit_size_g,
+        shop_skip: false,
         updated_at: now,
       };
       items[idx] = next;
@@ -105,6 +108,8 @@ export async function upsertInventoryFromBarcode(
     expiry_date: draft.expiry_date ?? null,
     low_at: draft.low_at ?? null,
     unit_size_g: draft.unit_size_g ?? null,
+    usual_qty: draft.usual_qty ?? ((draft.quantity ?? 1) > 0 ? draft.quantity ?? 1 : null),
+    shop_skip: false,
     deleted_at: null,
     created_at: now,
     updated_at: now,
@@ -129,10 +134,21 @@ export async function updateInventoryItem(
   const items = await readAll();
   const idx = items.findIndex((i) => i.id === id);
   if (idx < 0) throw new Error('Item not found');
+  const prev = items[idx]!;
+  const quantity = Math.max(0, patch.quantity ?? prev.quantity);
+  const restocked = quantity > Number(prev.quantity);
   const next: InventoryItem = {
-    ...items[idx]!,
+    ...prev,
     ...patch,
-    quantity: Math.max(0, patch.quantity ?? items[idx]!.quantity),
+    quantity,
+    // Stocking up by hand teaches the app what "a full amount" is.
+    usual_qty:
+      patch.usual_qty !== undefined
+        ? patch.usual_qty
+        : restocked && quantity > (prev.usual_qty ?? 0)
+          ? quantity
+          : prev.usual_qty,
+    shop_skip: patch.shop_skip ?? (restocked ? false : prev.shop_skip),
     updated_at: new Date().toISOString(),
   } as InventoryItem;
   items[idx] = next;
@@ -329,4 +345,36 @@ export function byStock(a: InventoryItem, b: InventoryItem): number {
   const d = rank[stockLevel(a)] - rank[stockLevel(b)];
   if (d) return d;
   return stockFill(a) - stockFill(b) || a.name.localeCompare(b.name);
+}
+
+// ------------------------------------------------------------ raw access
+
+export async function getPantryItems(): Promise<InventoryItem[]> {
+  return readAll();
+}
+
+export async function savePantryItems(items: InventoryItem[]): Promise<void> {
+  await writeAll(items);
+}
+
+/** Grams/ml in one of a unit, or null for pieces. */
+export function gramsPerUnit(unit: string | null | undefined): number | null {
+  return UNIT_GRAMS[(unit ?? '').trim().toLowerCase()] ?? null;
+}
+
+/** Step for − / + buttons: 50 g, 0.25 L, 1 piece… */
+export function stepFor(item: { unit: string; unit_size_g?: number | null }, qty = 0): number {
+  const g = gramsPerUnit(item.unit);
+  if (g === 1) return qty >= 1000 ? 250 : qty >= 300 ? 100 : 50;
+  if (g) return 0.25;
+  return 1;
+}
+
+/** How much to buy when it goes on the shopping list. */
+export function usualAmount(item: Pick<InventoryItem, 'unit' | 'unit_size_g' | 'usual_qty'>): number {
+  if (item.usual_qty && item.usual_qty > 0) return item.usual_qty;
+  const g = gramsPerUnit(item.unit);
+  if (g === 1) return 500;
+  if (g) return 1;
+  return 1;
 }

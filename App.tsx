@@ -20,6 +20,7 @@ import { InventoryProvider } from '@/contexts/InventoryContext';
 import { MealDraftProvider } from '@/contexts/MealDraftContext';
 import { AppDataProvider } from '@/contexts/AppDataContext';
 import { SyncProvider } from '@/contexts/SyncContext';
+import { ToastHost } from '@/components/ui/Toast';
 import { RootNavigator } from '@/navigation/RootNavigator';
 import { syncScheduledNotifications } from '@/services/notifications/notifications';
 
@@ -69,6 +70,7 @@ export default function App() {
                 <SyncProvider>
                 <MealDraftProvider>
                   <AppShell />
+                  <ToastHost />
                 </MealDraftProvider>
                 </SyncProvider>
               </AppDataProvider>

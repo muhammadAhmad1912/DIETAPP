@@ -29,7 +29,7 @@ export type RootStackParamList = {
   GroceryList: { regenerate?: boolean } | undefined;
   AddInventoryItem: { barcode?: string } | undefined;
   InventoryItemDetail: { itemId: string };
-  RunningLow: undefined;
+  ReceiptScan: undefined;
 };
 
 export type MainTabParamList = {
@@ -37,6 +37,7 @@ export type MainTabParamList = {
   Dashboard: { loggedMealId?: string } | undefined;
   History: undefined;
   Progress: undefined;
-  Inventory: undefined;
+  /** view: open straight on the shopping list. */
+  Inventory: { view?: 'pantry' | 'shopping' } | undefined;
   More: undefined;
 };

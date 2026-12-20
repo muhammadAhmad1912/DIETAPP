@@ -1,11 +1,12 @@
 /**
- * "Running low" follow-up after logging food: a popup offering to add the
- * items to the grocery list, and an evening phone reminder if not now.
+ * "Running low" follow-up after food leaves the pantry: a small toast with
+ * "Add to list" (never a blocking popup), and an evening phone reminder
+ * for anything not added.
  */
-import { Alert } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { addManualGroceryItems, getGroceryList } from '@/services/grocery/groceryList';
+import { showToast } from '@/components/ui/Toast';
 import { requestNotificationPermissions } from '@/services/notifications/notifications';
+import { addToShopping, getShoppingList, toBuy } from '@/services/shopping/shopping';
 import { formatAmount, type PantryChange } from '@/services/supabase/inventory';
 
 export const LOW_STOCK_NOTIFICATION_ID = 'pantry-low';
@@ -13,15 +14,6 @@ export const LOW_STOCK_NOTIFICATION_ID = 'pantry-low';
 function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
-
-/** Items already waiting (unticked) on the grocery list are left out. */
-async function notOnGroceryList(changes: PantryChange[]): Promise<PantryChange[]> {
-  const list = await getGroceryList();
-  const waiting = new Set(
-    (list?.items ?? []).filter((i) => !i.checked).map((i) => i.name.trim().toLowerCase()),
-  );
-  return changes.filter((c) => !waiting.has(c.name.trim().toLowerCase()));
 }
 
 /** Next 6 pm (or tomorrow 10 am if it's already evening). */
@@ -37,14 +29,14 @@ function reminderTime(now = new Date()): Date {
 
 export async function scheduleLowStockReminder(names: string[]) {
   if (!names.length) return;
-  const granted = await requestNotificationPermissions();
-  if (!granted) return;
+  const { status } = await Notifications.getPermissionsAsync();
+  if (status !== 'granted' && !(await requestNotificationPermissions())) return;
   await Notifications.cancelScheduledNotificationAsync(LOW_STOCK_NOTIFICATION_ID).catch(() => {});
   await Notifications.scheduleNotificationAsync({
     identifier: LOW_STOCK_NOTIFICATION_ID,
     content: {
       title: 'Running low',
-      body: `${joinNames(names)} ${names.length === 1 ? 'is' : 'are'} running low. Add to your grocery list?`,
+      body: `${joinNames(names)} ${names.length === 1 ? 'is' : 'are'} running low. Add to your shopping list?`,
       data: { type: 'pantry-low' },
     },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: reminderTime() },
@@ -56,27 +48,31 @@ export async function cancelLowStockReminder() {
 }
 
 /** Call after food was taken from the pantry. */
-export async function promptLowStock(changes: PantryChange[]): Promise<void> {
-  const low = await notOnGroceryList(changes.filter((c) => c.becameLow));
+export async function promptLowStock(
+  changes: PantryChange[],
+  onAdded?: () => void,
+): Promise<void> {
+  const list = await getShoppingList();
+  const waiting = new Set(toBuy(list).map((g) => g.name.trim().toLowerCase()));
+  const low = changes.filter((c) => c.becameLow && !waiting.has(c.name.trim().toLowerCase()));
   if (!low.length) return;
   const names = low.map((c) => c.name);
-  const lines = low
-    .map((c) => `• ${c.name}: ${c.left > 0 ? `${formatAmount(c.left, c.unit)} left` : 'all gone'}`)
-    .join('\n');
-  const title = low.length === 1 ? `${names[0]} is running low` : 'Running low';
+  const first = low[0]!;
+  const message =
+    low.length === 1
+      ? `${first.name} is ${first.left > 0 ? `running low · ${formatAmount(first.left, first.unit)} left` : 'all gone'}`
+      : `${joinNames(names)} are running low`;
 
-  Alert.alert(title, `${lines}\n\nAdd ${low.length === 1 ? 'it' : 'them'} to your grocery list?`, [
-    {
-      text: 'Not now',
-      style: 'cancel',
-      onPress: () => void scheduleLowStockReminder(names),
+  showToast({
+    message,
+    actionLabel: 'Add to list',
+    onAction: async () => {
+      await addToShopping(low.map((c) => ({ name: c.name, pantry_item_id: c.pantryId })));
+      await cancelLowStockReminder();
+      onAdded?.();
+      showToast({ message: `Added to your shopping list`, duration: 2500 });
     },
-    {
-      text: 'Add to grocery list',
-      onPress: async () => {
-        await addManualGroceryItems(names.map((name) => ({ name, note: 'Running low' })));
-        await cancelLowStockReminder();
-      },
-    },
-  ]);
+  });
+  // If they don't act on it, remind them this evening.
+  void scheduleLowStockReminder(names);
 }

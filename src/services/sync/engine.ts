@@ -345,6 +345,10 @@ function serverRows(d: LocalData): Record<TableName, Row[]> {
     manual: Boolean(g.manual),
     source_count: Math.max(1, Math.round(g.source_count || 1)),
     plan_dates: g.dates ?? [],
+    quantity: g.quantity && g.quantity > 0 ? r2(g.quantity) : null,
+    unit: g.unit ?? null,
+    pantry_item_id:
+      g.pantry_item_id && pantryIds.has(g.pantry_item_id) ? toUuid(g.pantry_item_id) : null,
   }));
 
   const seenPantryBarcodes = new Set<string>();
@@ -372,6 +376,8 @@ function serverRows(d: LocalData): Record<TableName, Row[]> {
       expiry_date: p.expiry_date ?? null,
       low_at: nn(p.low_at),
       unit_size_g: p.unit_size_g && p.unit_size_g > 0 ? r1(p.unit_size_g) : null,
+      usual_qty: p.usual_qty && p.usual_qty > 0 ? r2(p.usual_qty) : null,
+      shop_skip: Boolean(p.shop_skip),
     };
   });
 
@@ -746,6 +752,8 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
         expiry_date: r.expiry_date ?? null,
         low_at: r.low_at == null ? null : num(r.low_at),
         unit_size_g: r.unit_size_g == null ? null : num(r.unit_size_g),
+        usual_qty: r.usual_qty == null ? null : num(r.usual_qty),
+        shop_skip: Boolean(r.shop_skip),
         deleted_at: null,
         created_at: r.created_at ?? now,
         updated_at: r.updated_at ?? now,
@@ -901,8 +909,12 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
 
   // grocery list
   {
-    const items = simple<GroceryItem>('grocery_items', d.grocery?.items ?? [], (r) => ({
+    const items = simple<GroceryItem>('grocery_items', d.grocery?.items ?? [], (r, existing) => ({
       id: r.id,
+      quantity: r.quantity == null ? null : num(r.quantity),
+      unit: r.unit ?? null,
+      pantry_item_id: r.pantry_item_id ?? null,
+      bought_at: existing?.bought_at ?? null,
       food_id: r.food_id ?? null,
       name: r.name,
       total_grams: num(r.total_grams),

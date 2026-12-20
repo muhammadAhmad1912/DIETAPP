@@ -24,7 +24,7 @@ import { FavoritesScreen } from '@/screens/foods/FavoritesScreen';
 import { CanIEatThisScreen } from '@/screens/foods/CanIEatThisScreen';
 import { MealPlannerScreen } from '@/screens/meals/MealPlannerScreen';
 import { GroceryListScreen } from '@/screens/meals/GroceryListScreen';
-import { RunningLowScreen } from '@/screens/inventory/RunningLowScreen';
+import { ReceiptScanScreen } from '@/screens/inventory/ReceiptScanScreen';
 import { WaterScreen } from '@/screens/water/WaterScreen';
 import { WeightTrackerScreen } from '@/screens/weight/WeightTrackerScreen';
 import { LoadingBlock } from '@/components/ui/LoadingBlock';
@@ -188,8 +188,8 @@ export function RootNavigator() {
               options={{ title: '', animation: 'fade_from_bottom' }}
             />
             <Stack.Screen
-              name="RunningLow"
-              component={RunningLowScreen}
+              name="ReceiptScan"
+              component={ReceiptScanScreen}
               options={{ title: '', animation: 'fade_from_bottom' }}
             />
           </>
