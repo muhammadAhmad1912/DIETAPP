@@ -60,12 +60,16 @@ export async function promptLowStock(
   const first = low[0]!;
   const message =
     low.length === 1
-      ? `${first.name} is ${first.left > 0 ? `running low · ${formatAmount(first.left, first.unit)} left` : 'all gone'}`
-      : `${joinNames(names)} are running low`;
+      ? first.left > 0
+        ? `Only ${formatAmount(first.left, first.unit)} of ${first.name} left. Add it to your shopping list?`
+        : `You're out of ${first.name}. Add it to your shopping list?`
+      : `${joinNames(names)} are running low. Add them to your shopping list?`;
 
   showToast({
+    title: low.length === 1 && first.left <= 0 ? `Out of ${first.name}` : 'Running low',
     message,
     actionLabel: 'Add to list',
+    dismissLabel: 'Not now',
     onAction: async () => {
       await addToShopping(low.map((c) => ({ name: c.name, pantry_item_id: c.pantryId })));
       await cancelLowStockReminder();

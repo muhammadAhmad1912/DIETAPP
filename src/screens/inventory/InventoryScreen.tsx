@@ -225,6 +225,11 @@ function PantryList({ onOpenAdd, onShowShopping }: { onOpenAdd: () => void; onSh
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string>(ALL);
   const [editing, setEditing] = useState<string | null>(null);
+  const [typing, setTyping] = useState<string | null>(null);
+  const [pulling, setPulling] = useState(false);
+  // While you're changing an amount the list holds still: order, groups and
+  // the running-low card only update once you're done.
+  const frozen = useRef<{ order: string[]; levels: Map<string, string>; lowCount: number } | null>(null);
 
   const isFavoriteItem = (item: InventoryItem) =>
     favorites.some(
@@ -268,7 +273,27 @@ function PantryList({ onOpenAdd, onShowShopping }: { onOpenAdd: () => void; onSh
     return list.sort(byStock);
   }, [items, query, category]);
 
-  const lowItems = items.filter((i) => stockLevel(i) !== 'ok');
+  const liveLow = items.filter((i) => stockLevel(i) !== 'ok');
+  const active = editing ?? typing;
+  if (active && !frozen.current) {
+    frozen.current = {
+      order: filtered.map((i) => i.id),
+      levels: new Map(filtered.map((i) => [i.id, stockLevel(i)])),
+      lowCount: liveLow.length,
+    };
+  } else if (!active && frozen.current) {
+    frozen.current = null;
+  }
+  const snap = frozen.current;
+  const shown = snap
+    ? [...filtered].sort(
+        (a, b) =>
+          (snap.order.indexOf(a.id) + 1 || 1e6) - (snap.order.indexOf(b.id) + 1 || 1e6),
+      )
+    : filtered;
+  const levelOf = (i: InventoryItem) => (snap?.levels.get(i.id) as ReturnType<typeof stockLevel>) ?? stockLevel(i);
+  const lowItems = snap ? liveLow.slice(0, Math.max(snap.lowCount, 0)) : liveLow;
+  const lowCount = snap ? snap.lowCount : liveLow.length;
   const grouped = !query.trim() && category === ALL;
 
   const header = (
@@ -285,16 +310,16 @@ function PantryList({ onOpenAdd, onShowShopping }: { onOpenAdd: () => void; onSh
         {syncing ? 'Syncing with your account…' : 'Tap an amount to change it · pull down to sync'}
       </AppText>
 
-      {lowItems.length > 0 ? (
+      {lowCount > 0 ? (
         <PressableScale
           onPress={onShowShopping}
           accessibilityRole="button"
-          accessibilityLabel={`${lowItems.length} running low. Open the shopping list`}
+          accessibilityLabel={`${lowCount} running low. Open the shopping list`}
           style={[styles.lowCard, { backgroundColor: `${colors.carbs}24` }]}
         >
           <View style={[styles.lowIcon, { backgroundColor: colors.carbs }]}>
             <AppText variant="labelM" color={colors.onLime} tabular>
-              {lowItems.length}
+              {lowCount}
             </AppText>
           </View>
           <View style={{ flex: 1, gap: 1 }}>
@@ -393,11 +418,11 @@ function PantryList({ onOpenAdd, onShowShopping }: { onOpenAdd: () => void; onSh
         </AppText>
       ) : null}
 
-      {filtered.length > 0 ? (
+      {shown.length > 0 ? (
         <AppText variant="overline" muted style={styles.listLabel}>
           {!grouped
-            ? `${filtered.length} match${filtered.length === 1 ? '' : 'es'}`
-            : stockLevel(filtered[0]!) !== 'ok'
+            ? `${shown.length} match${shown.length === 1 ? '' : 'es'}`
+            : levelOf(shown[0]!) !== 'ok'
               ? 'Running low'
               : 'Plenty'}
         </AppText>
@@ -407,15 +432,27 @@ function PantryList({ onOpenAdd, onShowShopping }: { onOpenAdd: () => void; onSh
 
   return (
     <FlatList
-      data={filtered}
+      data={shown}
       keyExtractor={(item) => item.id}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
+      automaticallyAdjustKeyboardInsets
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.list}
       ListHeaderComponent={header}
       refreshControl={
-        <RefreshControl refreshing={loading || syncing} onRefresh={() => void sync()} tintColor={colors.primary} />
+        <RefreshControl
+          refreshing={pulling}
+          onRefresh={async () => {
+            setPulling(true);
+            try {
+              await sync();
+            } finally {
+              setPulling(false);
+            }
+          }}
+          tintColor={colors.primary}
+        />
       }
       ListEmptyComponent={
         loading ? undefined : query.trim() || category !== ALL ? (
@@ -439,7 +476,7 @@ function PantryList({ onOpenAdd, onShowShopping }: { onOpenAdd: () => void; onSh
       }
       renderItem={({ item, index }) => (
         <Animated.View layout={SMOOTH} exiting={FadeOut.duration(160)}>
-          {index > 0 && grouped && stockLevel(item) === 'ok' && stockLevel(filtered[index - 1]!) !== 'ok' ? (
+          {index > 0 && grouped && levelOf(item) === 'ok' && levelOf(shown[index - 1]!) !== 'ok' ? (
             <AppText variant="overline" muted style={styles.groupLabel}>
               Plenty
             </AppText>
@@ -450,7 +487,19 @@ function PantryList({ onOpenAdd, onShowShopping }: { onOpenAdd: () => void; onSh
             item={item}
             favorite={isFavoriteItem(item)}
             editing={editing === item.id}
-            onEdit={(on) => setEditing(on ? item.id : null)}
+            typing={typing === item.id}
+            onEdit={(on) => {
+              setTyping(null);
+              setEditing(on ? item.id : null);
+            }}
+            onType={(on) => {
+              setEditing(null);
+              setTyping(on ? item.id : null);
+            }}
+            onSet={(qty) => {
+              void Haptics.selectionAsync();
+              void updateItem(item.id, { quantity: Math.max(0, Math.round(qty * 100) / 100) });
+            }}
             onStep={(dir) => {
               const qty = Number(item.quantity) || 0;
               const s = stepFor(item, qty);
@@ -477,7 +526,10 @@ function PantryRow({
   item,
   favorite,
   editing,
+  typing,
   onEdit,
+  onType,
+  onSet,
   onStep,
   onOpen,
   onToggleFavorite,
@@ -486,7 +538,10 @@ function PantryRow({
   item: InventoryItem;
   favorite: boolean;
   editing: boolean;
+  typing: boolean;
   onEdit: (on: boolean) => void;
+  onType: (on: boolean) => void;
+  onSet: (qty: number) => void;
   onStep: (dir: 1 | -1) => void;
   onOpen: () => void;
   onToggleFavorite: () => void;
@@ -509,6 +564,22 @@ function PantryRow({
   useEffect(() => () => {
     if (idle.current) clearTimeout(idle.current);
   }, []);
+  const [text, setText] = useState('');
+  // Second tap of a double-tap lands on the stepper that just opened:
+  // treat that as "let me type it" rather than + or −.
+  const openedAt = useRef(0);
+  const quick = () => Date.now() - openedAt.current < 400;
+  const startTyping = () => {
+    if (idle.current) clearTimeout(idle.current);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setText(String(Number(qty.toFixed(2))));
+    onType(true);
+  };
+  const commit = () => {
+    const n = Number(text.replace(',', '.').trim());
+    if (text.trim() !== '' && Number.isFinite(n) && n >= 0 && n !== qty) onSet(n);
+    onType(false);
+  };
 
   return (
     <ReanimatedSwipeable
@@ -567,7 +638,7 @@ function PantryRow({
             <StockBar item={item} />
           </View>
         </View>
-        {editing ? null : (
+        {editing || typing ? null : (
           <Pressable
             onPress={onToggleFavorite}
             hitSlop={10}
@@ -582,13 +653,38 @@ function PantryRow({
             />
           </Pressable>
         )}
-        {editing ? (
+        {typing ? (
+          <Animated.View
+            entering={FadeIn.duration(160).easing(EASE)}
+            style={[styles.stepper, { backgroundColor: colors.surface, paddingLeft: 12 }]}
+          >
+            <TextInput
+              value={text}
+              onChangeText={setText}
+              autoFocus
+              selectTextOnFocus
+              keyboardType="decimal-pad"
+              returnKeyType="done"
+              onSubmitEditing={commit}
+              onBlur={commit}
+              accessibilityLabel={`Amount of ${item.name} in ${item.unit}`}
+              style={[styles.typeInput, { color: colors.text }]}
+            />
+            <AppText variant="labelM" muted>
+              {item.unit}
+            </AppText>
+            <Pressable onPress={commit} style={styles.stepBtn} hitSlop={6} accessibilityLabel="Save amount">
+              <Check size={15} color={colors.primary} strokeWidth={2.6} />
+            </Pressable>
+          </Animated.View>
+        ) : editing ? (
           <Animated.View
             entering={FadeIn.duration(160).easing(EASE)}
             style={[styles.stepper, { backgroundColor: colors.surface }]}
           >
             <Pressable
               onPress={() => {
+                if (quick()) return startTyping();
                 touch();
                 onStep(-1);
               }}
@@ -598,11 +694,23 @@ function PantryRow({
             >
               <Minus size={15} color={colors.text} strokeWidth={2.4} />
             </Pressable>
-            <AppText variant="labelM" tabular style={styles.stepValue} color={out ? colors.danger : colors.text}>
-              {formatAmount(qty, item.unit)}
-            </AppText>
+            <Pressable
+              onPress={startTyping}
+              accessibilityRole="button"
+              accessibilityLabel={`${formatAmount(qty, item.unit)}. Tap to type an amount`}
+            >
+              <AppText
+                variant="labelM"
+                tabular
+                style={[styles.stepValue, styles.typeHint, { borderBottomColor: colors.border }]}
+                color={out ? colors.danger : colors.text}
+              >
+                {formatAmount(qty, item.unit)}
+              </AppText>
+            </Pressable>
             <Pressable
               onPress={() => {
+                if (quick()) return startTyping();
                 touch();
                 onStep(1);
               }}
@@ -612,7 +720,12 @@ function PantryRow({
             >
               <Plus size={15} color={colors.text} strokeWidth={2.4} />
             </Pressable>
-            <Pressable onPress={() => onEdit(false)} style={styles.stepBtn} hitSlop={6} accessibilityLabel="Done">
+            <Pressable
+              onPress={() => (quick() ? startTyping() : onEdit(false))}
+              style={styles.stepBtn}
+              hitSlop={6}
+              accessibilityLabel="Done"
+            >
               <Check size={15} color={colors.primary} strokeWidth={2.6} />
             </Pressable>
           </Animated.View>
@@ -620,12 +733,15 @@ function PantryRow({
           <Pressable
             onPress={() => {
               void Haptics.selectionAsync();
+              openedAt.current = Date.now();
               onEdit(true);
               touch();
             }}
+            onLongPress={startTyping}
+            delayLongPress={350}
             hitSlop={6}
             accessibilityRole="button"
-            accessibilityLabel={`${item.name}: ${formatAmount(qty, item.unit)}. Change amount`}
+            accessibilityLabel={`${item.name}: ${formatAmount(qty, item.unit)}. Tap to change, hold to type`}
             style={[
               styles.qty,
               { backgroundColor: out ? `${colors.danger}1F` : low ? `${colors.carbs}2E` : colors.surface },
@@ -707,6 +823,8 @@ const styles = StyleSheet.create({
   stepper: { flexDirection: 'row', alignItems: 'center', height: 34, borderRadius: 17 },
   stepBtn: { width: 32, height: 34, alignItems: 'center', justifyContent: 'center' },
   stepValue: { minWidth: 54, textAlign: 'center' },
+  typeHint: { borderBottomWidth: 1, borderStyle: 'dashed', paddingBottom: 1 },
+  typeInput: { minWidth: 56, maxWidth: 90, fontSize: 16, paddingVertical: 0, textAlign: 'right', marginRight: 6 },
   swipeAction: {
     width: 96,
     marginVertical: 6,

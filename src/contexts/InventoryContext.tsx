@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -48,6 +49,7 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const loadedFor = useRef<string | null>(null);
   const [syncState, setSyncState] = useState(getSyncStatus());
   const syncing = syncState.state === 'syncing';
   const error =
@@ -58,11 +60,15 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
       setItems([]);
       return;
     }
-    setLoading(true);
+    // Only the first load shows a spinner; later refreshes are silent so
+    // lists don't jump while you edit.
+    const first = !loadedFor.current || loadedFor.current !== user.id;
+    if (first) setLoading(true);
     try {
       setItems(await fetchInventory(user.id));
+      loadedFor.current = user.id;
     } finally {
-      setLoading(false);
+      if (first) setLoading(false);
     }
   }, [user]);
 
