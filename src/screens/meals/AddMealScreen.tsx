@@ -18,6 +18,7 @@ import Animated, {
   LinearTransition,
   ZoomIn,
   ZoomOut,
+  useAnimatedKeyboard,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
@@ -312,6 +313,17 @@ export function AddMealScreen() {
       });
   };
 
+  // While typing grams, lift the basket so it sits right above the keyboard.
+  const keyboard = useAnimatedKeyboard();
+  const bottomInset = insets.bottom;
+  // Only when the basket is open, so searching at the top isn't covered.
+  const liftOn = trayOpen;
+  const keyboardLift = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: liftOn ? -Math.max(0, keyboard.height.value - bottomInset) : 0 },
+    ],
+  }));
+
   // Tray gives a small spring "bump" whenever the meal changes.
   const bump = useSharedValue(1);
   const trayCount = items.reduce((n, r) => n + r.grams, 0);
@@ -534,6 +546,7 @@ export function AddMealScreen() {
       <Animated.View
         layout={LinearTransition.duration(220)}
         style={[
+          keyboardLift,
           styles.tray,
           {
             backgroundColor: colors.surface,
