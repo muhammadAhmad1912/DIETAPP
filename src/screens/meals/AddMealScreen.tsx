@@ -79,6 +79,7 @@ export function AddMealScreen() {
     loadEntries,
     adjustServings,
     adjustServingsByFoodId,
+    setItemGrams,
     getServingsForFood,
     removeItem,
     clear,
@@ -555,9 +556,16 @@ export function AddMealScreen() {
                       <AppText variant="bodyStrong" numberOfLines={1}>
                         {row.food.name}
                       </AppText>
-                      <AppText variant="labelS" faint tabular>
-                        {Math.round(row.grams)} g · {Math.round(n.calories)} kcal
-                      </AppText>
+                      <View style={styles.gramsLine}>
+                        <GramsInput
+                          grams={row.grams}
+                          label={row.food.name}
+                          onChange={(g) => setItemGrams(row.key, g)}
+                        />
+                        <AppText variant="labelS" faint tabular>
+                          · {Math.round(n.calories)} kcal
+                        </AppText>
+                      </View>
                     </View>
                     <View style={[styles.trayStepper, { backgroundColor: colors.surfaceMuted }]}>
                       <Pressable
@@ -676,6 +684,63 @@ export function AddMealScreen() {
 }
 
 const SUG_W = 188;
+
+/** Tap to type an exact amount, e.g. 150 g. */
+function GramsInput({
+  grams,
+  label,
+  onChange,
+}: {
+  grams: number;
+  label: string;
+  onChange: (grams: number) => void;
+}) {
+  const { colors } = useTheme();
+  const [text, setText] = useState(String(Math.round(grams)));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setText(String(Math.round(grams)));
+  }, [grams, focused]);
+
+  const commit = () => {
+    setFocused(false);
+    const value = Number(text.replace(',', '.'));
+    if (Number.isFinite(value) && value > 0) onChange(Math.min(5000, Math.round(value)));
+    else setText(String(Math.round(grams)));
+  };
+
+  return (
+    <View
+      style={[
+        styles.gramsBox,
+        { backgroundColor: colors.surfaceMuted, borderColor: focused ? colors.primary : 'transparent' },
+      ]}
+    >
+      <TextInput
+        value={text}
+        onChangeText={(t) => {
+          setText(t);
+          // Apply as you type, so tapping Log right away uses the new amount.
+          const value = Number(t.replace(',', '.'));
+          if (Number.isFinite(value) && value > 0) onChange(Math.min(5000, Math.round(value)));
+        }}
+        onFocus={() => setFocused(true)}
+        onBlur={commit}
+        onSubmitEditing={commit}
+        keyboardType="numbers-and-punctuation"
+        returnKeyType="done"
+        selectTextOnFocus
+        maxLength={4}
+        accessibilityLabel={`Grams of ${label}`}
+        style={[styles.gramsText, { color: colors.text }]}
+      />
+      <AppText variant="labelS" muted>
+        g
+      </AppText>
+    </View>
+  );
+}
 
 function SuggestionCard({
   food,
@@ -847,6 +912,17 @@ const styles = StyleSheet.create({
     height: 34,
     borderRadius: 17,
   },
+  gramsLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  gramsBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 8,
+    height: 26,
+    borderRadius: 8,
+    borderWidth: 1.5,
+  },
+  gramsText: { minWidth: 28, padding: 0, fontSize: 14, fontWeight: '600', textAlign: 'right' },
   trayStep: { width: 32, height: 34, alignItems: 'center', justifyContent: 'center' },
   macroLine: {
     flexDirection: 'row',
