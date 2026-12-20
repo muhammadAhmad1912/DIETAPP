@@ -44,7 +44,13 @@ export async function syncScheduledNotifications(
   settings?: NotificationSettings,
 ): Promise<void> {
   const config = settings ?? (await getNotificationSettings());
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  // Cancel only the regular reminders; pantry alerts are scheduled elsewhere.
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(
+    scheduled
+      .filter((n) => !String(n.identifier).startsWith('pantry-'))
+      .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)),
+  );
 
   if (!config.enabled) return;
 

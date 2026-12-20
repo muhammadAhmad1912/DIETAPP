@@ -40,6 +40,9 @@ import { FoodTile } from '@/components/foods/FoodTile';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useInventory } from '@/contexts/InventoryContext';
+import { formatAmount, stockLevel } from '@/services/supabase/inventory';
+import { addManualGroceryItems, getGroceryList } from '@/services/grocery/groceryList';
+import { cancelLowStockReminder } from '@/services/pantry/lowStock';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Gutter, Spacing } from '@/theme/tokens';
 import type { InventoryItem } from '@/types/database';
@@ -96,6 +99,22 @@ export function InventoryScreen() {
   }, [items, query, category]);
 
   const withMacros = items.filter((i) => i.calories != null).length;
+  const lowItems = items.filter((i) => stockLevel(i) !== 'ok');
+
+  const addLowToGrocery = async () => {
+    const list = await getGroceryList();
+    const waiting = new Set(
+      (list?.items ?? []).filter((i) => !i.checked).map((i) => i.name.trim().toLowerCase()),
+    );
+    const names = lowItems.map((i) => i.name).filter((n) => !waiting.has(n.trim().toLowerCase()));
+    if (!names.length) {
+      Alert.alert('Already on your list', 'Everything running low is on your grocery list.');
+      return;
+    }
+    await addManualGroceryItems(names.map((name) => ({ name, note: 'Running low' })));
+    await cancelLowStockReminder();
+    Alert.alert('Added to grocery list', names.join(', '));
+  };
 
   const openAdd = () => {
     if (!user) {
@@ -136,6 +155,29 @@ export function InventoryScreen() {
             ? `${withMacros} with nutrition · pull down to sync`
             : 'Synced to your account'}
       </AppText>
+
+      {lowItems.length > 0 ? (
+        <View style={[styles.lowCard, { backgroundColor: `${colors.carbs}24` }]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <AppText variant="bodyStrong">
+              {lowItems.length === 1 ? '1 item running low' : `${lowItems.length} items running low`}
+            </AppText>
+            <AppText variant="labelM" muted numberOfLines={2}>
+              {lowItems.map((i) => i.name).join(', ')}
+            </AppText>
+          </View>
+          <Pressable
+            onPress={() => void addLowToGrocery()}
+            style={[styles.lowBtn, { backgroundColor: colors.ink }]}
+            accessibilityRole="button"
+            accessibilityLabel="Add items running low to the grocery list"
+          >
+            <AppText variant="labelM" color={colors.onInk}>
+              Add to list
+            </AppText>
+          </Pressable>
+        </View>
+      ) : null}
 
       <ScrollView
         horizontal
@@ -312,8 +354,9 @@ function PantryRow({
 }) {
   const { colors } = useTheme();
   const qty = Number(item.quantity);
-  const low = qty > 0 && qty <= 1;
-  const out = qty <= 0;
+  const level = stockLevel(item);
+  const low = level === 'low';
+  const out = level === 'out';
 
   return (
     <ReanimatedSwipeable
@@ -394,7 +437,7 @@ function PantryRow({
             tabular
             color={out ? colors.danger : colors.text}
           >
-            {out ? 'Out' : `${qty} ${item.unit}`}
+            {out ? 'Out' : formatAmount(qty, item.unit)}
           </AppText>
         </View>
       </Pressable>
@@ -454,6 +497,15 @@ const styles = StyleSheet.create({
   listLabel: { marginTop: Spacing.xl, marginBottom: Spacing.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
   thumb: { width: 44, height: 44, borderRadius: 14 },
+  lowCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 18,
+    marginTop: 14,
+  },
+  lowBtn: { paddingHorizontal: 14, height: 36, borderRadius: 18, justifyContent: 'center' },
   qty: { minWidth: 56, height: 30, paddingHorizontal: 10, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   swipeAction: {
     width: 96,

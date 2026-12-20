@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon, Icons } from '@/components/ui/Icon';
 import { useInventory } from '@/contexts/InventoryContext';
+import { defaultLowAt } from '@/services/supabase/inventory';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Radius, Spacing } from '@/theme/tokens';
 import type { RootStackParamList } from '@/types/navigation';
@@ -28,6 +29,7 @@ export function AddInventoryItemScreen() {
   const [quantity, setQuantity] = useState('1');
   const [unit, setUnit] = useState('pcs');
   const [unitSize, setUnitSize] = useState('');
+  const [lowAt, setLowAt] = useState('');
   const [category, setCategory] = useState('');
   const [calories, setCalories] = useState('');
   const [protein, setProtein] = useState('');
@@ -56,6 +58,7 @@ export function AddInventoryItemScreen() {
         fat_g: fat ? Number(fat) : null,
         serving_size_g: serving ? Number(serving) : 100,
         unit_size_g: Number(unitSize) > 0 ? Number(unitSize) : null,
+        low_at: lowAt.trim() !== '' && Number(lowAt) >= 0 ? Number(lowAt) : null,
         source: barcode.trim() ? 'barcode_manual' : 'manual',
       });
       if (navigation.canGoBack()) navigation.goBack();
@@ -100,6 +103,13 @@ export function AddInventoryItemScreen() {
             keyboardType="decimal-pad"
           />
         ) : null}
+        <Input
+          label={`Warn me when down to (${unit.trim() || 'pcs'})`}
+          placeholder={`${defaultLowAt({ unit: unit.trim() || 'pcs', unit_size_g: Number(unitSize) > 0 ? Number(unitSize) : null })} (default)`}
+          value={lowAt}
+          onChangeText={setLowAt}
+          keyboardType="decimal-pad"
+        />
         <Input label="Category" placeholder="Optional" value={category} onChangeText={setCategory} />
         <View style={styles.barcodeRow}>
           <View style={{ flex: 1 }}>

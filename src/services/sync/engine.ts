@@ -37,7 +37,7 @@ import type {
   WeightLog,
 } from '@/types/models';
 import { toDateKey } from '@/utils/dates';
-import { toUuid } from '@/utils/uuid';
+import { isUuid, toUuid } from '@/utils/uuid';
 
 // Untyped view of the same client: the engine works over many tables generically.
 const supabase = typedClient as unknown as SupabaseClient;
@@ -139,6 +139,16 @@ function raise(err: { message?: string; code?: string }): never {
   throw new Error(err.message ?? 'Sync failed');
 }
 
+/**
+ * Server id for a local row. Grocery keys like "name:rice" are the same on
+ * every phone, so the account is mixed in: two people with "Rice" must
+ * never share one server row.
+ */
+function rowId(t: TableName, id: string, uid: string): string {
+  if (t === 'grocery_items' && !isUuid(id)) return toUuid(`${uid}:${id}`);
+  return toUuid(id);
+}
+
 // ------------------------------------------------------- local snapshot
 
 interface LocalData {
@@ -154,9 +164,11 @@ interface LocalData {
   grocery: GroceryList | null;
   notifications: NotificationSettings | null;
   pantry: InventoryItem[];
+  /** Account the data is being synced for (keeps generated ids per account). */
+  uid: string;
 }
 
-async function readLocal(): Promise<LocalData> {
+async function readLocal(uid: string): Promise<LocalData> {
   const [profile, goals, foods, favIds, meals, items, weights, water, plans, grocery, notifications, pantry] =
     await Promise.all([
       cacheGet<Profile>(StorageKeys.PROFILE),
@@ -185,6 +197,7 @@ async function readLocal(): Promise<LocalData> {
     grocery,
     notifications,
     pantry: pantry ?? [],
+    uid,
   };
 }
 
@@ -320,7 +333,9 @@ function serverRows(d: LocalData): Record<TableName, Row[]> {
   }
 
   const grocery_items: Row[] = (d.grocery?.items ?? []).map((g) => ({
-    id: toUuid(g.id),
+    // Grocery keys like "name:rice" are the same on every phone, so mix in
+    // the account: two people with "Rice" must not share one server row.
+    id: rowId('grocery_items', g.id, d.uid),
     food_id: g.food_id && foodIds.has(g.food_id) ? toUuid(g.food_id) : null,
     name: g.name || 'Item',
     total_grams: r1(g.total_grams),
@@ -405,9 +420,10 @@ function mergeById<T extends { id: string }>(
   currentSig: (localRow: T) => string | null,
   state: SyncState,
   onAfter?: (merged: T[]) => void,
+  idOf: (id: string) => string = toUuid,
 ): { rows: T[]; changed: boolean } {
   const rows = [...local];
-  const index = new Map(rows.map((row, i) => [toUuid(row.id), i]));
+  const index = new Map(rows.map((row, i) => [idOf(row.id), i]));
   let changed = false;
   const removed = new Set<number>();
 
@@ -562,7 +578,7 @@ async function runOnce(uid: string) {
   const owner = await AsyncStorage.getItem(OWNER_KEY);
   if (owner && owner !== uid) {
     const prev = await loadState(owner);
-    const pendingForOther = await countPending(await readLocal(), prev);
+    const pendingForOther = await countPending(await readLocal(owner), prev);
     if (pendingForOther > 0) {
       throw new BlockedError(
         'This phone has unsynced data from another account. Sign in to that account to upload it first.',
@@ -617,7 +633,7 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
   if (pErr) raise(pErr);
   if (sErr) raise(sErr);
 
-  const d = await readLocal();
+  const d = await readLocal(uid);
   const now = new Date().toISOString();
   const localProfileId = d.profile?.id ?? uid;
   let changed = false;
@@ -629,7 +645,8 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
     const pre = serverRows(d);
     for (const t of TABLES) for (const row of pre[t]) before.set(`${t}:${row.id}`, sig(row));
   }
-  const sigOf = (t: TableName, _data: LocalData, id: string) => before.get(`${t}:${toUuid(id)}`) ?? null;
+  const sigOf = (t: TableName, _data: LocalData, id: string) =>
+    before.get(`${t}:${rowId(t, id, uid)}`) ?? null;
 
   // profile
   if (prof) {
@@ -770,7 +787,16 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
     local: T[],
     toLocal: (r: Remote, existing?: T) => T,
   ): T[] => {
-    const res = mergeById<T>(t, local, remote[t], toLocal, (row) => sigOf(t, d, row.id), state);
+    const res = mergeById<T>(
+      t,
+      local,
+      remote[t],
+      toLocal,
+      (row) => sigOf(t, d, row.id),
+      state,
+      undefined,
+      (id) => rowId(t, id, uid),
+    );
     changed ||= res.changed;
     return res.rows;
   };
@@ -952,7 +978,7 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
 // ------------------------------------------------------------------ push
 
 async function push(uid: string, state: SyncState) {
-  const d = await readLocal();
+  const d = await readLocal(uid);
   const rows = serverRows(d);
   const now = new Date().toISOString();
 
@@ -1030,6 +1056,6 @@ async function push(uid: string, state: SyncState) {
 /** For the status line: how many local changes are waiting. */
 export async function refreshPendingCount() {
   if (!currentUser) return;
-  const n = await countPending(await readLocal(), await loadState(currentUser));
+  const n = await countPending(await readLocal(currentUser), await loadState(currentUser));
   setStatus({ pending: n });
 }

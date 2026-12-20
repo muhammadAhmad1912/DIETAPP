@@ -18,6 +18,7 @@ import type {
 } from '@/types/models';
 import { subscribeRemoteChanges } from '@/services/sync/engine';
 import { useInventory } from '@/contexts/InventoryContext';
+import { promptLowStock } from '@/services/pantry/lowStock';
 import {
   fetchInventory,
   matchPantryItem,
@@ -153,6 +154,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       });
       const meal = await localRepo.createMeal({ ...input, items });
       await Promise.all([refresh(), changes.length ? refreshPantry() : Promise.resolve()]);
+      void promptLowStock(changes);
       return meal;
     },
     [refresh, refreshPantry],

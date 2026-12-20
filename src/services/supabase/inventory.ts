@@ -207,6 +207,37 @@ export function matchPantryItem(
   );
 }
 
+/**
+ * When an item counts as "running low", if the user didn't set it:
+ * 200 g/ml, 0.2 kg/L, a quarter of a package, or 1 piece.
+ */
+export function defaultLowAt(item: Pick<InventoryItem, 'unit' | 'unit_size_g'>): number {
+  const u = item.unit.trim().toLowerCase();
+  const grams = UNIT_GRAMS[u];
+  if (grams === 1) return 200;
+  if (grams) return Math.round((200 / grams) * 100) / 100;
+  if (item.unit_size_g && item.unit_size_g >= 150) return 0.25; // a pack, bag, can…
+  return 1;
+}
+
+export function lowAtFor(item: Pick<InventoryItem, 'unit' | 'unit_size_g' | 'low_at'>): number {
+  return item.low_at != null && item.low_at >= 0 ? item.low_at : defaultLowAt(item);
+}
+
+export function stockLevel(
+  item: Pick<InventoryItem, 'unit' | 'unit_size_g' | 'low_at' | 'quantity'>,
+): 'ok' | 'low' | 'out' {
+  const qty = Number(item.quantity) || 0;
+  if (qty <= 0) return 'out';
+  return qty <= lowAtFor(item) ? 'low' : 'ok';
+}
+
+/** "150 g", "0.5 pcs", "2 L". */
+export function formatAmount(qty: number, unit: string): string {
+  const n = Math.round(qty * 100) / 100;
+  return `${Number.isInteger(n) ? n : n.toFixed(n < 1 ? 2 : 1).replace(/0$/, '')} ${unit}`;
+}
+
 export type PantryChange = {
   pantryId: string;
   name: string;
@@ -214,6 +245,8 @@ export type PantryChange = {
   used: number;
   left: number;
   low_at: number | null;
+  /** This change took the item to (or below) its low level. */
+  becameLow: boolean;
 };
 
 /** Take eaten food out of the pantry. Returns what was actually taken. */
@@ -232,7 +265,16 @@ export async function takeFromPantry(
     const used = Math.min(have, pantryAmountForGrams(item, use.grams));
     const left = Math.round((have - used) * 100) / 100;
     items[idx] = { ...item, quantity: left, updated_at: now };
-    out.push({ pantryId: item.id, name: item.name, unit: item.unit, used, left, low_at: item.low_at });
+    const level = lowAtFor(item);
+    out.push({
+      pantryId: item.id,
+      name: item.name,
+      unit: item.unit,
+      used,
+      left,
+      low_at: item.low_at,
+      becameLow: used > 0 && left <= level && have > level,
+    });
   }
   await writeAll(items);
   return out;
