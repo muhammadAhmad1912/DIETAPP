@@ -18,6 +18,7 @@ import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeabl
 import Animated, { Easing, FadeOut, LinearTransition } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import {
+  ChevronRight,
   CircleHelp,
   ClipboardList,
   Package,
@@ -40,9 +41,9 @@ import { FoodTile } from '@/components/foods/FoodTile';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useInventory } from '@/contexts/InventoryContext';
-import { formatAmount, stockLevel } from '@/services/supabase/inventory';
-import { addManualGroceryItems, getGroceryList } from '@/services/grocery/groceryList';
-import { cancelLowStockReminder } from '@/services/pantry/lowStock';
+import { byStock, formatAmount, stockLevel } from '@/services/supabase/inventory';
+import { StockBar } from '@/components/pantry/StockBar';
+import { RestockSheet } from '@/components/pantry/RestockSheet';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Gutter, Spacing } from '@/theme/tokens';
 import type { InventoryItem } from '@/types/database';
@@ -63,7 +64,8 @@ export function InventoryScreen() {
   const navigation = useNavigation<InventoryNav>();
   const { user } = useAuth();
   const { favorites, toggleFavoriteFood } = useAppData();
-  const { items, loading, syncing, error, sync, removeItem } = useInventory();
+  const { items, loading, syncing, error, sync, removeItem, restock } = useInventory();
+  const [restocking, setRestocking] = useState<InventoryItem | null>(null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string>(ALL);
   const [addOpen, setAddOpen] = useState(false);
@@ -95,26 +97,11 @@ export function InventoryScreen() {
         (item.barcode?.includes(q) ?? false) ||
         (item.category?.toLowerCase().includes(q) ?? false)
       );
-    });
+    }).sort(byStock);
   }, [items, query, category]);
 
   const withMacros = items.filter((i) => i.calories != null).length;
   const lowItems = items.filter((i) => stockLevel(i) !== 'ok');
-
-  const addLowToGrocery = async () => {
-    const list = await getGroceryList();
-    const waiting = new Set(
-      (list?.items ?? []).filter((i) => !i.checked).map((i) => i.name.trim().toLowerCase()),
-    );
-    const names = lowItems.map((i) => i.name).filter((n) => !waiting.has(n.trim().toLowerCase()));
-    if (!names.length) {
-      Alert.alert('Already on your list', 'Everything running low is on your grocery list.');
-      return;
-    }
-    await addManualGroceryItems(names.map((name) => ({ name, note: 'Running low' })));
-    await cancelLowStockReminder();
-    Alert.alert('Added to grocery list', names.join(', '));
-  };
 
   const openAdd = () => {
     if (!user) {
@@ -156,29 +143,6 @@ export function InventoryScreen() {
             : 'Synced to your account'}
       </AppText>
 
-      {lowItems.length > 0 ? (
-        <View style={[styles.lowCard, { backgroundColor: `${colors.carbs}24` }]}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <AppText variant="bodyStrong">
-              {lowItems.length === 1 ? '1 item running low' : `${lowItems.length} items running low`}
-            </AppText>
-            <AppText variant="labelM" muted numberOfLines={2}>
-              {lowItems.map((i) => i.name).join(', ')}
-            </AppText>
-          </View>
-          <Pressable
-            onPress={() => void addLowToGrocery()}
-            style={[styles.lowBtn, { backgroundColor: colors.ink }]}
-            accessibilityRole="button"
-            accessibilityLabel="Add items running low to the grocery list"
-          >
-            <AppText variant="labelM" color={colors.onInk}>
-              Add to list
-            </AppText>
-          </Pressable>
-        </View>
-      ) : null}
-
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -203,6 +167,28 @@ export function InventoryScreen() {
           </PressableScale>
         ))}
       </ScrollView>
+
+      {lowItems.length > 0 ? (
+        <PressableScale
+          onPress={() => navigation.navigate('RunningLow')}
+          accessibilityRole="button"
+          accessibilityLabel={`${lowItems.length} running low. Open to choose what to buy`}
+          style={[styles.lowCard, { backgroundColor: `${colors.carbs}24` }]}
+        >
+          <View style={[styles.lowIcon, { backgroundColor: colors.carbs }]}>
+            <AppText variant="labelM" color={colors.onLime} tabular>
+              {lowItems.length}
+            </AppText>
+          </View>
+          <View style={{ flex: 1, gap: 1 }}>
+            <AppText variant="bodyStrong">Running low</AppText>
+            <AppText variant="labelM" muted numberOfLines={1}>
+              {lowItems.map((i) => i.name).join(', ')}
+            </AppText>
+          </View>
+          <ChevronRight size={20} color={colors.textSecondary} strokeWidth={2} />
+        </PressableScale>
+      ) : null}
 
       {items.length > 0 ? (
         <View style={[styles.field, { backgroundColor: colors.surface }]}>
@@ -261,7 +247,11 @@ export function InventoryScreen() {
 
       {filtered.length > 0 ? (
         <AppText variant="overline" muted style={styles.listLabel}>
-          {query.trim() || category !== ALL ? `${filtered.length} match${filtered.length === 1 ? '' : 'es'}` : 'In stock'}
+          {query.trim() || category !== ALL
+            ? `${filtered.length} match${filtered.length === 1 ? '' : 'es'}`
+            : stockLevel(filtered[0]!) !== 'ok'
+              ? 'Running low'
+              : 'In stock'}
         </AppText>
       ) : null}
     </View>
@@ -306,8 +296,19 @@ export function InventoryScreen() {
         }
         renderItem={({ item, index }) => (
           <Animated.View layout={SMOOTH} exiting={FadeOut.duration(160)}>
-            {index > 0 ? <Hairline style={{ marginLeft: 58 }} /> : null}
+            {index > 0 &&
+            !query.trim() &&
+            category === ALL &&
+            stockLevel(item) === 'ok' &&
+            stockLevel(filtered[index - 1]!) !== 'ok' ? (
+              <AppText variant="overline" muted style={styles.groupLabel}>
+                In stock
+              </AppText>
+            ) : index > 0 ? (
+              <Hairline style={{ marginLeft: 58 }} />
+            ) : null}
             <PantryRow
+              onRestock={() => setRestocking(item)}
               item={item}
               favorite={isFavoriteItem(item)}
               onOpen={() => navigation.navigate('InventoryItemDetail', { itemId: item.id })}
@@ -322,6 +323,8 @@ export function InventoryScreen() {
           </Animated.View>
         )}
       />
+
+      <RestockSheet item={restocking} onClose={() => setRestocking(null)} onRestock={restock} />
 
       <InventoryAddSheet
         visible={addOpen}
@@ -342,12 +345,14 @@ export function InventoryScreen() {
 function PantryRow({
   item,
   favorite,
+  onRestock,
   onOpen,
   onToggleFavorite,
   onDelete,
 }: {
   item: InventoryItem;
   favorite: boolean;
+  onRestock: () => void;
   onOpen: () => void;
   onToggleFavorite: () => void;
   onDelete: () => void;
@@ -410,6 +415,9 @@ function PantryRow({
               .filter(Boolean)
               .join(' · ')}
           </AppText>
+          <View style={{ marginTop: 4 }}>
+            <StockBar item={item} />
+          </View>
         </View>
         <Pressable
           onPress={onToggleFavorite}
@@ -440,6 +448,17 @@ function PantryRow({
             {out ? 'Out' : formatAmount(qty, item.unit)}
           </AppText>
         </View>
+        {low || out ? (
+          <Pressable
+            onPress={onRestock}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`I bought ${item.name}`}
+            style={[styles.restock, { backgroundColor: colors.lime }]}
+          >
+            <Plus size={16} color={colors.onLime} strokeWidth={2.4} />
+          </Pressable>
+        ) : null}
       </Pressable>
     </ReanimatedSwipeable>
   );
@@ -501,11 +520,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 14,
-    borderRadius: 18,
-    marginTop: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    marginTop: Spacing.md,
   },
-  lowBtn: { paddingHorizontal: 14, height: 36, borderRadius: 18, justifyContent: 'center' },
+  lowIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  groupLabel: { marginTop: Spacing.lg, marginBottom: Spacing.xs },
+  restock: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   qty: { minWidth: 56, height: 30, paddingHorizontal: 10, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   swipeAction: {
     width: 96,

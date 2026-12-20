@@ -29,6 +29,7 @@ export type RootStackParamList = {
   GroceryList: { regenerate?: boolean } | undefined;
   AddInventoryItem: { barcode?: string } | undefined;
   InventoryItemDetail: { itemId: string };
+  RunningLow: undefined;
 };
 
 export type MainTabParamList = {

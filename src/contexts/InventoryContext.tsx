@@ -14,10 +14,13 @@ import {
   syncNow,
 } from '@/services/sync/engine';
 import type { InventoryItem } from '@/types/database';
+import { getGroceryList, toggleGroceryItem } from '@/services/grocery/groceryList';
+import { promptLowStock } from '@/services/pantry/lowStock';
 import {
   createInventoryItem,
   deleteInventoryItem,
   fetchInventory,
+  lowAtFor,
   updateInventoryItem,
   upsertInventoryFromBarcode,
   type InventoryDraft,
@@ -37,6 +40,7 @@ interface InventoryContextValue {
     patch: Partial<InventoryDraft> & { quantity?: number },
   ) => Promise<InventoryItem>;
   removeItem: (id: string) => Promise<void>;
+  restock: (item: InventoryItem, amount: number) => Promise<void>;
 }
 
 const InventoryContext = createContext<InventoryContextValue | null>(null);
@@ -100,9 +104,46 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
   const updateItem = useCallback(
     async (id: string, patch: Partial<InventoryDraft> & { quantity?: number }) => {
       if (!user) throw new Error('Sign in required');
+      const before = items.find((i) => i.id === id);
       const item = await updateInventoryItem(user.id, id, patch);
       await refresh();
+      // Lowered by hand to (or below) its low level: same popup as logging.
+      if (before) {
+        const had = Number(before.quantity) || 0;
+        const left = Number(item.quantity) || 0;
+        const level = lowAtFor(item);
+        if (left < had && left <= level && had > level) {
+          void promptLowStock([
+            {
+              pantryId: item.id,
+              name: item.name,
+              unit: item.unit,
+              used: had - left,
+              left,
+              low_at: item.low_at,
+              becameLow: true,
+            },
+          ]);
+        }
+      }
       return item;
+    },
+    [user, refresh, items],
+  );
+
+  /** "I bought it": add to the item and tick it off the grocery list. */
+  const restock = useCallback(
+    async (item: InventoryItem, amount: number) => {
+      if (!user) throw new Error('Sign in required');
+      await updateInventoryItem(user.id, item.id, {
+        quantity: Math.round(((Number(item.quantity) || 0) + amount) * 100) / 100,
+      });
+      const list = await getGroceryList();
+      const onList = list?.items.find(
+        (g) => !g.checked && g.name.trim().toLowerCase() === item.name.trim().toLowerCase(),
+      );
+      if (onList) await toggleGroceryItem(onList.id);
+      await refresh();
     },
     [user, refresh],
   );
@@ -128,6 +169,7 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
       addFromBarcode,
       updateItem,
       removeItem,
+      restock,
     }),
     [
       items,
@@ -140,6 +182,7 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
       addFromBarcode,
       updateItem,
       removeItem,
+      restock,
     ],
   );
 

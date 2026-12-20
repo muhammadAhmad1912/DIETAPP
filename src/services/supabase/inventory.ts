@@ -300,3 +300,33 @@ export async function returnToPantry(uses: Array<{ pantryId: string; amount: num
   }
   if (touched) await writeAll(items);
 }
+
+/**
+ * How full an item looks on its stock bar (0–1). The low level sits at a
+ * quarter of the bar, so "running low" always reads as nearly empty.
+ */
+export function stockFill(
+  item: Pick<InventoryItem, 'unit' | 'unit_size_g' | 'low_at' | 'quantity'>,
+): number {
+  const qty = Number(item.quantity) || 0;
+  const level = lowAtFor(item) || defaultLowAt(item);
+  if (qty <= 0) return 0;
+  return Math.min(1, qty / (level * 4));
+}
+
+/** Quick amounts for "I bought it" (in the item's unit). */
+export function restockChoices(item: Pick<InventoryItem, 'unit' | 'unit_size_g'>): number[] {
+  const grams = UNIT_GRAMS[item.unit.trim().toLowerCase()];
+  if (grams === 1) return [250, 500, 1000];
+  if (grams) return [0.5, 1, 2];
+  if (item.unit_size_g && item.unit_size_g >= 150) return [1, 2, 3];
+  return [1, 6, 12];
+}
+
+/** Lowest-stocked first: out, then running low, then by how full. */
+export function byStock(a: InventoryItem, b: InventoryItem): number {
+  const rank = { out: 0, low: 1, ok: 2 } as const;
+  const d = rank[stockLevel(a)] - rank[stockLevel(b)];
+  if (d) return d;
+  return stockFill(a) - stockFill(b) || a.name.localeCompare(b.name);
+}
