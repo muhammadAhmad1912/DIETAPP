@@ -26,6 +26,8 @@ import {
   takeFromPantry,
 } from '@/services/supabase/inventory';
 import { localRepo } from '@/services/local/repository';
+import { isRestaurant } from '@/services/presets/presets';
+import { isPresetId } from '@/utils/presets';
 import { toDateKey } from '@/utils/dates';
 import { WATER_INCREMENT_ML } from '@/constants/config';
 
@@ -134,8 +136,13 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const addMeal = useCallback(
     async (input: Parameters<AppDataContextValue['addMeal']>[0]) => {
       const [pantry, foods] = await Promise.all([fetchInventory(), localRepo.getFoods()]);
-      const linked = input.items.map((it) => {
+      const eatenOut = await Promise.all(
+        input.items.map((it) => isRestaurant(foods.find((f) => f.id === it.food_id)?.brand)),
+      );
+      const linked = input.items.map((it, i) => {
         if (it.pantry_item_id && pantry.some((p) => p.id === it.pantry_item_id)) return it;
+        // Restaurant fries are not the fries in the freezer.
+        if (eatenOut[i]) return { ...it, pantry_item_id: null };
         const food = it.food_id ? foods.find((f) => f.id === it.food_id) : undefined;
         const match = matchPantryItem(pantry, { name: it.food_name, barcode: food?.barcode });
         return { ...it, pantry_item_id: match?.id ?? null };
@@ -209,7 +216,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const toggleFavoriteFood = useCallback(
     async (food: Food) => {
       let foodId = food.id;
-      if (foodId.startsWith('inv-')) {
+      if (isPresetId(foodId)) {
+        foodId = (await localRepo.savePresetFood(food)).id;
+      } else if (foodId.startsWith('inv-')) {
         const catalog = await localRepo.getFoods();
         const existing =
           (food.barcode

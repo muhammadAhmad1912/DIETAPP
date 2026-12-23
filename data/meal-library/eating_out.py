@@ -5,9 +5,8 @@ McDONALD'S rows are official UAE values, read from mcdonalds.com/ae on
 2026-12-20 (their nutrition API, country=AE). Row:
   (name, meals, serving, grams, kcal, protein, carbs, fat, fiber, product page slug)
 
-All other chains are ESTIMATES: typical published values for the same item
-outside the UAE (UAE apps show calories but the macros aren't readable
-online). Calories are worked out from the macros. Row:
+All other chains are ESTIMATES written from general knowledge of similar
+items. They were not looked up on the chains' sites in any country. Calories are worked out from the macros. Row:
   (chain, name, meals, serving, grams, protein, carbs, fat, fiber)
 Each one should be checked against the chain's UAE app before launch.
 """

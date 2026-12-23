@@ -16,6 +16,7 @@ import type {
 } from '@/types/models';
 import { createId, toDateKey } from '@/utils/dates';
 import { buildFoodSuggestions } from '@/utils/foodSuggestions';
+import { sameDish } from '@/utils/presets';
 import { DUPLICATE_WEIGHT_TODAY } from '@/utils/weightTrend';
 
 async function ensureUserId(): Promise<string> {
@@ -196,6 +197,22 @@ export const localRepo = {
     foods.unshift(food);
     await cacheSet(StorageKeys.FOODS, foods);
     return food;
+  },
+
+  /**
+   * Saves a library meal as one of the user's own foods (reusing it if it is
+   * already there), so it shows up in recents, favourites and suggestions.
+   */
+  async savePresetFood(preset: Food): Promise<Food> {
+    const existing = (await this.getFoods()).find(
+      (f) =>
+        sameDish(f, preset) &&
+        f.serving_size_g === preset.serving_size_g &&
+        f.calories === preset.calories,
+    );
+    if (existing) return existing;
+    const { id: _id, created_at: _c, updated_at: _u, ...rest } = preset;
+    return this.upsertFood(rest);
   },
 
   async toggleFavorite(foodId: string): Promise<Food | null> {

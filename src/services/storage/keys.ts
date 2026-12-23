@@ -16,6 +16,8 @@ export const StorageKeys = {
   PANTRY: '@diet/pantry',
   MEAL_PLANS: '@diet/meal_plans',
   GROCERY_LIST: '@diet/grocery_list',
+  /** Shared meal library copy; not user data, never synced. */
+  PRESET_MEALS: '@diet/preset_meals',
   KEEP_SIGNED_IN: '@auth/keep_signed_in',
 } as const;
 

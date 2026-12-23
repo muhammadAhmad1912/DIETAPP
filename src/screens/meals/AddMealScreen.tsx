@@ -33,15 +33,19 @@ import { Hairline } from '@/components/ui/Hairline';
 import { IconButton } from '@/components/ui/IconButton';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { SectionHeader } from '@/components/ui/SectionHeader';
+import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
 import { PlannedMealPrompt, type PlannedMealChoice } from '@/components/ui/PlannedMealPrompt';
 import { FoodListItem } from '@/components/foods/FoodListItem';
 import { FoodTile, macroColor } from '@/components/foods/FoodTile';
+import { PresetBrowser } from '@/components/foods/PresetBrowser';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useInventory } from '@/contexts/InventoryContext';
 import { useMealDraft } from '@/contexts/MealDraftContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { MEAL_TYPES } from '@/constants/config';
+import { localRepo } from '@/services/local/repository';
 import { getDayPlan } from '@/services/mealPlan/mealPlan';
+import { usePresets } from '@/services/presets/presets';
 import { Fonts, Gutter, Spacing } from '@/theme/tokens';
 import type { Food, FoodSuggestion, MealType, PlannedFoodItem } from '@/types/models';
 import type { RootStackParamList } from '@/types/navigation';
@@ -52,9 +56,28 @@ import {
   servingStepG,
   withFavoriteFlag as flagFavorite,
 } from '@/utils/foodHelpers';
+import {
+  isPresetId,
+  presetDetail,
+  presetIdeas,
+  presetToFood,
+  sameDish,
+  searchPresets,
+  stepForFood,
+  type PresetMeal,
+} from '@/utils/presets';
 import { plannedItemToDraftEntry } from '@/utils/plannedMeal';
 import { scaleByGrams } from '@/utils/nutrition';
 import { toDateKey } from '@/utils/dates';
+
+type Tab = 'mine' | PresetMeal['kind'];
+const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
+  { value: 'mine', label: 'My foods' },
+  { value: 'home', label: 'Home-made' },
+  { value: 'outside', label: 'Eating out' },
+];
+/** The suggestion rail is topped up with library ideas to this many cards. */
+const RAIL_SIZE = 8;
 
 /** "Log food": meal pills, search + scan, suggestions that fit, quick picks, sticky tray. */
 export function AddMealScreen() {
@@ -92,6 +115,8 @@ export function AddMealScreen() {
   const [mealType, setMealType] = useState<MealType>(
     (route.params?.mealType as MealType) || 'lunch',
   );
+  const [tab, setTab] = useState<Tab>('mine');
+  const { rows: presets } = usePresets();
   const [query, setQuery] = useState('');
   const [searchActive, setSearchActive] = useState(false);
   const [searchResults, setSearchResults] = useState<Food[]>([]);
@@ -250,18 +275,31 @@ export function AddMealScreen() {
   const remainingKcal =
     loggingToday && goals ? Math.round(goals.calorie_goal - today.calories) : null;
 
+  // Your usual foods first, then home-made ideas from the library that fit.
+  const rail = useMemo(() => {
+    const usual = suggestions.map((s) => ({ food: s.food, grams: s.typical_grams, idea: false }));
+    const ideas = presetIdeas(presets, {
+      meal: mealType,
+      remainingKcal,
+      dateKey: planDate,
+      skip: suggestions.map((s) => s.food),
+      limit: RAIL_SIZE - usual.length,
+    }).map((p) => ({ food: presetToFood(p), grams: p.serving_size_g, idea: true }));
+    return [...usual, ...ideas];
+  }, [suggestions, presets, mealType, remainingKcal, planDate]);
+
   // Highest-protein suggestion that still fits what's left today.
   const bestFitId = useMemo(() => {
     if (remainingKcal == null || remainingKcal <= 0) return null;
     let best: { id: string; protein: number } | null = null;
-    for (const s of suggestions) {
-      const n = scaleByGrams(s.food, s.typical_grams);
+    for (const s of rail) {
+      const n = scaleByGrams(s.food, s.grams);
       if (n.calories <= remainingKcal && (!best || n.protein_g > best.protein)) {
         best = { id: s.food.id, protein: n.protein_g };
       }
     }
     return best?.id ?? null;
-  }, [suggestions, remainingKcal]);
+  }, [rail, remainingKcal]);
 
   const save = async () => {
     if (!items.length) {
@@ -270,13 +308,18 @@ export function AddMealScreen() {
     }
     setSaving(true);
     try {
+      // Library meals become your own foods once logged.
+      const ids = new Map<string, string>();
+      for (const { food } of items) {
+        if (isPresetId(food.id)) ids.set(food.id, (await localRepo.savePresetFood(food)).id);
+      }
       const saved = await addMeal({
         name: mealLabel,
         meal_type: mealType,
         items: items.map(({ food, grams }) => {
           const n = scaleByGrams(food, grams);
           return {
-            food_id: food.id.startsWith('inv-') ? null : food.id,
+            food_id: food.id.startsWith('inv-') ? null : ids.get(food.id) ?? food.id,
             pantry_item_id: food.id.startsWith('inv-') ? food.id.slice(4) : null,
             food_name: food.name,
             servings: n.servings,
@@ -346,15 +389,30 @@ export function AddMealScreen() {
         addFood(food, opts.grams);
         if (opts.clearQuery) setQuery('');
       }}
-      onAdjust={(delta) => adjustServingsByFoodId(food.id, delta)}
+      onAdjust={(delta) => adjustServingsByFoodId(food.id, delta * stepForFood(food.id))}
       onToggleFavorite={() => void toggleFavoriteFood(food)}
     />
   );
+
+  const renderPreset = (p: PresetMeal) => {
+    const food = presetToFood(p);
+    return renderRow(
+      { ...food, is_favorite: favorites.some((f) => sameDish(f, food)) },
+      { key: food.id, detail: presetDetail(p), clearQuery: true },
+    );
+  };
 
   const q = query.trim();
   const otherResults = searchResults.filter(
     (f) => !matchedSuggestions.some((s) => s.food.id === f.id),
   );
+  const pantryResults = otherResults.filter((f) => f.id.startsWith('inv-')).slice(0, 10);
+  const foodResults = otherResults.filter((f) => !f.id.startsWith('inv-')).slice(0, 10);
+  // A library meal you already logged shows once, as your own food.
+  const presetResults = searchPresets(presets, q).filter((p) => {
+    const food = presetToFood(p);
+    return ![...matchedSuggestions.map((s) => s.food), ...foodResults].some((f) => sameDish(f, food));
+  });
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: colors.background }]}>
@@ -411,7 +469,7 @@ export function AddMealScreen() {
               onBlur={() => {
                 if (!query.trim()) setSearchActive(false);
               }}
-              placeholder="Search foods, pantry, favorites"
+              placeholder="Search foods, meals, restaurants"
               placeholderTextColor={colors.textTertiary}
               returnKeyType="search"
               accessibilityLabel="Search foods"
@@ -432,6 +490,12 @@ export function AddMealScreen() {
           />
         </View>
 
+        {q ? null : (
+          <View style={[styles.pad, { marginTop: Spacing.md }]}>
+            <SegmentedTabs options={TABS} value={tab} onChange={setTab} />
+          </View>
+        )}
+
         {q ? (
           <Animated.View entering={FadeIn.duration(180)} style={[styles.pad, styles.section]}>
             {matchedSuggestions.length > 0 ? (
@@ -447,23 +511,23 @@ export function AddMealScreen() {
                 )}
               </>
             ) : null}
-            {otherResults.length === 0 && matchedSuggestions.length === 0 ? (
+            {otherResults.length + matchedSuggestions.length + presetResults.length === 0 ? (
               <AppText muted style={{ marginTop: Spacing.md }}>
                 No matches for “{q}”. Try scanning the barcode.
               </AppText>
             ) : null}
             {[
-              { title: 'In your pantry', list: otherResults.filter((f) => f.id.startsWith('inv-')) },
-              { title: 'Other foods', list: otherResults.filter((f) => !f.id.startsWith('inv-')) },
+              { title: 'In your pantry', list: pantryResults },
+              { title: 'Other foods', list: foodResults },
             ].map((group, gi) =>
               group.list.length ? (
                 <View key={group.title}>
                   <SectionHeader
                     title={group.title}
-                    meta={`${Math.min(10, group.list.length)}`}
+                    meta={`${group.list.length}`}
                     style={{ marginTop: gi > 0 || matchedSuggestions.length ? Spacing.lg : 0 }}
                   />
-                  {group.list.slice(0, 10).map((raw) =>
+                  {group.list.map((raw) =>
                     renderRow(withFavoriteFlag(raw), {
                       key: raw.id + (raw.barcode ?? ''),
                       clearQuery: true,
@@ -472,17 +536,39 @@ export function AddMealScreen() {
                 </View>
               ) : null,
             )}
+            {(['home', 'outside'] as const).map((kind) => {
+              const list = presetResults.filter((p) => p.kind === kind).slice(0, 12);
+              return list.length ? (
+                <View key={kind}>
+                  <SectionHeader
+                    title={kind === 'home' ? 'Home-made' : 'Eating out'}
+                    meta={`${list.length}`}
+                    style={{ marginTop: Spacing.lg }}
+                  />
+                  {list.map(renderPreset)}
+                </View>
+              ) : null;
+            })}
+          </Animated.View>
+        ) : tab !== 'mine' ? (
+          <Animated.View key={tab} entering={FadeIn.duration(180)}>
+            <PresetBrowser
+              kind={tab}
+              mealType={mealType}
+              mealLabel={mealLabel}
+              renderPreset={renderPreset}
+            />
           </Animated.View>
         ) : (
           <>
-            {suggestions.length > 0 ? (
+            {rail.length > 0 ? (
               <View style={styles.section}>
                 <View style={[styles.pad, styles.railHead]}>
                   <Sparkles size={17} color={colors.primary} strokeWidth={2} />
                   <AppText variant="titleM" style={{ flex: 1 }} numberOfLines={1}>
                     {remainingKcal != null && remainingKcal > 0
                       ? `Fits your ${mealLabel.toLowerCase()} · ${remainingKcal.toLocaleString()} kcal left`
-                      : `Usual for ${mealLabel.toLowerCase()}`}
+                      : `${rail.some((s) => s.idea) ? 'Ideas' : 'Usual'} for ${mealLabel.toLowerCase()}`}
                   </AppText>
                 </View>
                 <ScrollView
@@ -492,17 +578,18 @@ export function AddMealScreen() {
                   decelerationRate="fast"
                   snapToInterval={SUG_W + 12}
                 >
-                  {suggestions.map((s) => {
+                  {rail.map((s) => {
                     const food = withFavoriteFlag(s.food);
                     return (
                       <SuggestionCard
                         key={`sug-${food.id}`}
                         food={food}
-                        grams={s.typical_grams}
+                        grams={s.grams}
                         bestFit={food.id === bestFitId}
                         quantity={getServingsForFood(food.id)}
-                        onAdd={() => addFood(food, s.typical_grams)}
-                        onAdjust={(d) => adjustServingsByFoodId(food.id, d)}
+                        approx={s.idea}
+                        onAdd={() => addFood(food, s.grams)}
+                        onAdjust={(d) => adjustServingsByFoodId(food.id, d * stepForFood(food.id))}
                       />
                     );
                   })}
@@ -582,7 +669,7 @@ export function AddMealScreen() {
                     </View>
                     <View style={[styles.trayStepper, { backgroundColor: colors.surfaceMuted }]}>
                       <Pressable
-                        onPress={() => adjustServings(row.key, -1)}
+                        onPress={() => adjustServings(row.key, -stepForFood(row.food.id))}
                         style={styles.trayStep}
                         accessibilityLabel={`Less ${row.food.name}`}
                       >
@@ -592,7 +679,7 @@ export function AddMealScreen() {
                         {servings}×
                       </AppText>
                       <Pressable
-                        onPress={() => adjustServings(row.key, 1)}
+                        onPress={() => adjustServings(row.key, stepForFood(row.food.id))}
                         style={styles.trayStep}
                         accessibilityLabel={`More ${row.food.name}`}
                       >
@@ -760,6 +847,7 @@ function SuggestionCard({
   grams,
   bestFit,
   quantity,
+  approx,
   onAdd,
   onAdjust,
 }: {
@@ -767,6 +855,8 @@ function SuggestionCard({
   grams: number;
   bestFit: boolean;
   quantity: number;
+  /** Library estimate: show "~" before the calories. */
+  approx?: boolean;
   onAdd: () => void;
   onAdjust: (delta: number) => void;
 }) {
@@ -817,6 +907,7 @@ function SuggestionCard({
         </AppText>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <AppText variant="labelM" muted tabular>
+            {approx ? '~' : ''}
             {Math.round(n.calories)} kcal
           </AppText>
           <View style={[styles.dot, { backgroundColor: colors.protein }]} />

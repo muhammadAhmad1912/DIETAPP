@@ -26,7 +26,8 @@ MEAL_NAMES = {"B": "breakfast", "L": "lunch", "D": "dinner", "S": "snack"}
 
 
 def kcal_of(p, c, f):
-    return round(4 * p + 4 * c + 9 * f)
+    # Half rounds up, like Excel and Postgres (Python rounds half to even).
+    return int(4 * p + 4 * c + 9 * f + 0.5 + 1e-9)
 
 
 def slug(*parts):
@@ -41,7 +42,7 @@ for name, cuisine, meals, serving, g, p, c, f, fib, ingr in HOME_MEALS:
         id=slug("home", name), kind="home", cuisine=cuisine, chain=None, name=name,
         meals=[MEAL_NAMES[m] for m in meals], serving=serving, grams=g,
         kcal=kcal_of(p, c, f), protein=p, carbs=c, fat=f, fiber=fib,
-        ingredients=ingr.split(";"), source="Estimate: standard home recipe",
+        ingredients=ingr.split(";"), source="Estimate: standard home recipe, not looked up",
         source_url=None, confidence="estimate", kcal_from_macros=True,
     ))
 for name, meals, serving, g, kcal, p, c, f, fib, s in MCDONALDS:
@@ -57,7 +58,7 @@ for chain, name, meals, serving, g, p, c, f, fib in OTHER_CHAINS:
         id=slug(chain, name), kind="outside", cuisine="Fast food", chain=chain, name=name,
         meals=[MEAL_NAMES[m] for m in meals], serving=serving, grams=g,
         kcal=kcal_of(p, c, f), protein=p, carbs=c, fat=f, fiber=fib, ingredients=[],
-        source="Estimate: typical published values outside the UAE",
+        source="Estimate: not checked with the chain",
         source_url=None, confidence="estimate", kcal_from_macros=True,
     ))
 
@@ -173,8 +174,8 @@ lines = [
     ("Blue numbers", "Typed-in values (grams, protein, carbs, fat, fiber). Change them if something looks off."),
     ("Black numbers", "Worked out by formula. Calories = 4 x protein + 4 x carbs + 9 x fat (except official McDonald's calories)."),
     ("Green rows", "Official McDonald's UAE numbers, taken from mcdonalds.com/ae on " + MCD_SOURCE_DATE + ". Click the source to open the page."),
-    ("Other chains", "Estimates from the same items' published values outside the UAE. Check them in each chain's UAE app before launch."),
-    ("Home-made", "Estimates for a standard home recipe. Recipes differ, so treat these as 'about right'."),
+    ("Other chains", "Estimates from general knowledge, not looked up on the chains' sites. Check them in each chain's UAE app before launch."),
+    ("Home-made", "Estimates for a standard home recipe from general knowledge, not looked up in a nutrition database."),
     ("Example row", "Chicken karahi: 1 plate, 300 g, 32 g protein, 8 g carbs, 22 g fat -> 358 kcal."),
     (None, None),
     ("Summary", None),
@@ -201,3 +202,15 @@ wb.save(HERE / "meal_library_review.xlsx")
 
 home = sum(r["kind"] == "home" for r in rows)
 print(f"OK: {len(rows)} meals ({home} home-made, {len(rows) - home} eating out)")
+
+# ---------------------------------------------------------------- SQL
+# One line per meal; Postgres works out the id and calories from it.
+MIGRATION = HERE.parents[1] / "supabase" / "migrations" / "20261224000000_preset_meals.sql"
+home_lines = "\n".join("|".join(map(str, m)) for m in HOME_MEALS)
+out_lines = "\n".join(
+    ["|".join(map(str, ["McDonald's", *m[:4], *m[5:9], m[4], m[9]])) for m in MCDONALDS]
+    + ["|".join(map(str, m)) for m in OTHER_CHAINS]
+)
+sql = (HERE / "preset_meals.template.sql").read_text(encoding="utf-8")
+sql = sql.replace("{{HOME}}", home_lines).replace("{{OUT}}", out_lines)
+MIGRATION.write_text(sql, encoding="utf-8", newline="\n")

@@ -9,6 +9,32 @@ export type Json =
 export interface Database {
   public: {
     Tables: {
+      /** Shared meal library: the app can only read it. */
+      preset_meals: {
+        Row: {
+          id: string;
+          position: number;
+          kind: 'home' | 'outside';
+          cuisine: string;
+          chain: string | null;
+          name: string;
+          meals: string[];
+          serving: string;
+          serving_size_g: number;
+          calories: number;
+          protein_g: number;
+          carbs_g: number;
+          fat_g: number;
+          fiber_g: number | null;
+          ingredients: string[];
+          source_url: string | null;
+          confidence: 'official_uae' | 'estimate';
+          updated_at: string;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
       inventory_items: {
         Row: {
           id: string;

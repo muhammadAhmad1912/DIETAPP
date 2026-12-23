@@ -6,9 +6,9 @@ Row: (name, cuisine, meals, serving, grams, protein, carbs, fat, fiber, ingredie
   numbers are per serving; calories are worked out from the macros (4/4/9)
   ingredients: main ingredients only, used to match against the pantry
 
-Values are estimates for a standard home recipe, based on typical
-food-composition values (USDA-style). Recipes vary, so treat them as
-"about right", not lab-exact.
+Values are ESTIMATES for a standard home recipe, written from general
+knowledge. They were not looked up in USDA or any other database, and not
+calculated ingredient by ingredient.
 """
 
 PAK_INDIAN = [
