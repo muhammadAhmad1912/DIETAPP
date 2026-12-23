@@ -57,6 +57,7 @@ import {
   withFavoriteFlag as flagFavorite,
 } from '@/utils/foodHelpers';
 import {
+  isMyPreset,
   isPresetId,
   presetDetail,
   presetIdeas,
@@ -70,11 +71,10 @@ import { plannedItemToDraftEntry } from '@/utils/plannedMeal';
 import { scaleByGrams } from '@/utils/nutrition';
 import { toDateKey } from '@/utils/dates';
 
-type Tab = 'mine' | PresetMeal['kind'];
+type Tab = 'mine' | 'presets';
 const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
   { value: 'mine', label: 'My foods' },
-  { value: 'home', label: 'Home-made' },
-  { value: 'outside', label: 'Eating out' },
+  { value: 'presets', label: 'Presets' },
 ];
 /** The suggestion rail is topped up with library ideas to this many cards. */
 const RAIL_SIZE = 8;
@@ -89,6 +89,7 @@ export function AddMealScreen() {
   const {
     recentFoods,
     favorites,
+    myPresets,
     addMeal,
     searchFoods,
     getSuggestedFoods,
@@ -203,7 +204,7 @@ export function AddMealScreen() {
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [query, searchFoods, inventoryItems, searchActive]);
+  }, [query, searchFoods, inventoryItems, searchActive, myPresets]);
 
   const suggestedIds = useMemo(
     () => new Set(suggestions.map((s) => s.food.id)),
@@ -389,8 +390,11 @@ export function AddMealScreen() {
         addFood(food, opts.grams);
         if (opts.clearQuery) setQuery('');
       }}
-      onAdjust={(delta) => adjustServingsByFoodId(food.id, delta * stepForFood(food.id))}
+      onAdjust={(delta) => adjustServingsByFoodId(food.id, delta * stepForFood(food))}
       onToggleFavorite={() => void toggleFavoriteFood(food)}
+      onLongPress={
+        isMyPreset(food) ? () => navigation.navigate('PresetForm', { foodId: food.id }) : undefined
+      }
     />
   );
 
@@ -513,7 +517,7 @@ export function AddMealScreen() {
             ) : null}
             {otherResults.length + matchedSuggestions.length + presetResults.length === 0 ? (
               <AppText muted style={{ marginTop: Spacing.md }}>
-                No matches for “{q}”. Try scanning the barcode.
+                No matches for “{q}”. Try scanning the barcode, or add it below.
               </AppText>
             ) : null}
             {[
@@ -549,14 +553,28 @@ export function AddMealScreen() {
                 </View>
               ) : null;
             })}
+            <Button
+              title={`Add “${q.length > 24 ? `${q.slice(0, 24)}…` : q}” as a preset`}
+              variant="ghost"
+              size="md"
+              onPress={() => navigation.navigate('PresetForm', { name: q })}
+              style={{ marginTop: Spacing.lg }}
+            />
           </Animated.View>
         ) : tab !== 'mine' ? (
           <Animated.View key={tab} entering={FadeIn.duration(180)}>
             <PresetBrowser
-              kind={tab}
               mealType={mealType}
               mealLabel={mealLabel}
               renderPreset={renderPreset}
+              mine={myPresets}
+              renderMine={(food) =>
+                renderRow(food, {
+                  key: food.id,
+                  detail: `${Math.round(food.calories)} kcal · ${Math.round(food.protein_g)} g protein`,
+                })
+              }
+              onAdd={() => navigation.navigate('PresetForm')}
             />
           </Animated.View>
         ) : (
@@ -589,7 +607,7 @@ export function AddMealScreen() {
                         quantity={getServingsForFood(food.id)}
                         approx={s.idea}
                         onAdd={() => addFood(food, s.grams)}
-                        onAdjust={(d) => adjustServingsByFoodId(food.id, d * stepForFood(food.id))}
+                        onAdjust={(d) => adjustServingsByFoodId(food.id, d * stepForFood(food))}
                       />
                     );
                   })}
@@ -669,7 +687,7 @@ export function AddMealScreen() {
                     </View>
                     <View style={[styles.trayStepper, { backgroundColor: colors.surfaceMuted }]}>
                       <Pressable
-                        onPress={() => adjustServings(row.key, -stepForFood(row.food.id))}
+                        onPress={() => adjustServings(row.key, -stepForFood(row.food))}
                         style={styles.trayStep}
                         accessibilityLabel={`Less ${row.food.name}`}
                       >
@@ -679,7 +697,7 @@ export function AddMealScreen() {
                         {servings}×
                       </AppText>
                       <Pressable
-                        onPress={() => adjustServings(row.key, stepForFood(row.food.id))}
+                        onPress={() => adjustServings(row.key, stepForFood(row.food))}
                         style={styles.trayStep}
                         accessibilityLabel={`More ${row.food.name}`}
                       >

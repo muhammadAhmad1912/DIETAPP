@@ -25,8 +25,69 @@ const PREFIX = 'preset-';
 
 export const isPresetId = (id: string) => id.startsWith(PREFIX);
 
+/**
+ * Presets the user adds are ordinary foods of their own (private, synced)
+ * carrying this label as the brand.
+ */
+export const MY_PRESET = 'My preset';
+
+export const isMyPreset = (f: Pick<Food, 'brand'>) => f.brand === MY_PRESET;
+
 /** Home-made plates vary, so they step by half; eating out is whole items. */
-export const stepForFood = (id: string) => (id.startsWith(`${PREFIX}home-`) ? 0.5 : 1);
+export const stepForFood = (f: Pick<Food, 'id' | 'brand'>) =>
+  f.id.startsWith(`${PREFIX}home-`) || isMyPreset(f) ? 0.5 : 1;
+
+type FormKey = 'name' | 'grams' | 'calories' | 'protein' | 'carbs' | 'fat';
+
+export interface PresetInput {
+  name: string;
+  serving_size_g: number;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+}
+
+/** Checks the "Add a preset" form; `values` is null until it can be saved. */
+export function parsePresetForm(form: Record<FormKey, string>): {
+  values: PresetInput | null;
+  errors: Partial<Record<FormKey, string>>;
+  /** Calories worked out from the macros, when none were typed. */
+  fromMacros: number;
+} {
+  const errors: Partial<Record<FormKey, string>> = {};
+  const read = (key: FormKey, max: number) => {
+    const text = form[key].trim().replace(',', '.');
+    if (!text) return null;
+    const n = Number(text);
+    if (!Number.isFinite(n) || n < 0) errors[key] = 'Use a number';
+    else if (n > max) errors[key] = `Max ${max}`;
+    else return Math.round(n * 10) / 10;
+    return null;
+  };
+  const name = form.name.trim();
+  if (!name) errors.name = 'Give it a name';
+  const protein = read('protein', 1000) ?? 0;
+  const carbs = read('carbs', 1000) ?? 0;
+  const fat = read('fat', 1000) ?? 0;
+  const typed = read('calories', 10000);
+  const grams = read('grams', 5000);
+  if (grams === 0) errors.grams = 'More than 0';
+  const fromMacros = Math.round(4 * protein + 4 * carbs + 9 * fat);
+  const calories = typed ?? fromMacros;
+  if (typed == null && !errors.calories && !fromMacros) errors.calories = 'Needed';
+  const values = Object.keys(errors).length
+    ? null
+    : {
+        name,
+        serving_size_g: grams ?? 100,
+        calories,
+        protein_g: protein,
+        carbs_g: carbs,
+        fat_g: fat,
+      };
+  return { values, errors, fromMacros };
+}
 
 export function presetToFood(p: PresetMeal): Food {
   return {

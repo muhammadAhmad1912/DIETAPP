@@ -22,6 +22,8 @@ interface FoodListItemProps {
   onAdd?: () => void;
   onAdjust?: (delta: number) => void;
   onToggleFavorite?: () => void;
+  /** Press and hold the name (only while it isn't in the meal). */
+  onLongPress?: () => void;
   rightLabel?: string;
   /** Optional muted line under the name (overrides default brand/kcal/serving). */
   detail?: string;
@@ -35,6 +37,7 @@ export function FoodListItem({
   onAdd,
   onAdjust,
   onToggleFavorite,
+  onLongPress,
   rightLabel,
   detail,
   onPress,
@@ -78,6 +81,7 @@ export function FoodListItem({
           <Pressable
             style={styles.main}
             onPress={inMeal ? undefined : startAdd}
+            onLongPress={onLongPress}
             disabled={inMeal}
             accessibilityRole="button"
             accessibilityLabel={inMeal ? food.name : `Add ${food.name}`}

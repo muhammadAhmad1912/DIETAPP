@@ -27,7 +27,7 @@ import {
 } from '@/services/supabase/inventory';
 import { localRepo } from '@/services/local/repository';
 import { isRestaurant } from '@/services/presets/presets';
-import { isPresetId } from '@/utils/presets';
+import { isMyPreset, isPresetId, MY_PRESET, type PresetInput } from '@/utils/presets';
 import { toDateKey } from '@/utils/dates';
 import { WATER_INCREMENT_ML } from '@/constants/config';
 
@@ -38,6 +38,10 @@ interface AppDataContextValue {
   today: DailyTotals | null;
   favorites: Food[];
   recentFoods: Food[];
+  /** Presets the user added, A–Z. */
+  myPresets: Food[];
+  savePreset: (input: PresetInput & { id?: string }) => Promise<void>;
+  deleteFood: (foodId: string) => Promise<void>;
   weightLogs: WeightLog[];
   selectedDate: string;
   setSelectedDate: (date: string) => void;
@@ -90,23 +94,26 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const [today, setToday] = useState<DailyTotals | null>(null);
   const [favorites, setFavorites] = useState<Food[]>([]);
   const [recentFoods, setRecentFoods] = useState<Food[]>([]);
+  const [myPresets, setMyPresets] = useState<Food[]>([]);
   const [weightLogs, setWeightLogs] = useState<WeightLog[]>([]);
   const [selectedDate, setSelectedDate] = useState(toDateKey());
 
   const refresh = useCallback(async () => {
-    const [p, g, totals, favs, recent, weights] = await Promise.all([
+    const [p, g, totals, favs, recent, weights, foods] = await Promise.all([
       localRepo.getProfile(),
       localRepo.getGoals(),
       localRepo.getDailyTotals(selectedDate),
       localRepo.getFavorites(),
       localRepo.getRecentFoods(),
       localRepo.getWeightLogs(),
+      localRepo.getFoods(),
     ]);
     setProfile(p);
     setGoals(g);
     setToday(totals);
     setFavorites(favs);
     setRecentFoods(recent);
+    setMyPresets(foods.filter(isMyPreset).sort((a, b) => a.name.localeCompare(b.name)));
     setWeightLogs(weights);
     setReady(true);
   }, [selectedDate]);
@@ -283,6 +290,30 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     [refresh],
   );
 
+  const savePreset = useCallback(
+    async (input: PresetInput & { id?: string }) => {
+      const { id, ...values } = input;
+      await localRepo.upsertFood({
+        ...(id ? { id } : {}),
+        ...values,
+        brand: MY_PRESET,
+        barcode: null,
+        fiber_g: null,
+        source: 'custom',
+      });
+      await refresh();
+    },
+    [refresh],
+  );
+
+  const deleteFood = useCallback(
+    async (foodId: string) => {
+      await localRepo.deleteFood(foodId);
+      await refresh();
+    },
+    [refresh],
+  );
+
   const searchFoods = useCallback(
     (query: string) => localRepo.searchFoods(query),
     [],
@@ -302,6 +333,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       today,
       favorites,
       recentFoods,
+      myPresets,
+      savePreset,
+      deleteFood,
       weightLogs,
       selectedDate,
       setSelectedDate,
@@ -327,6 +361,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       today,
       favorites,
       recentFoods,
+      myPresets,
+      savePreset,
+      deleteFood,
       weightLogs,
       selectedDate,
       refresh,

@@ -215,6 +215,16 @@ export const localRepo = {
     return this.upsertFood(rest);
   },
 
+  /** Removes a food; meals already logged keep their own numbers. */
+  async deleteFood(foodId: string): Promise<void> {
+    const foods = await this.getFoods();
+    await cacheSet(StorageKeys.FOODS, foods.filter((f) => f.id !== foodId));
+    const favIds = (await cacheGet<string[]>(StorageKeys.FAVORITES)) ?? [];
+    if (favIds.includes(foodId)) {
+      await cacheSet(StorageKeys.FAVORITES, favIds.filter((id) => id !== foodId));
+    }
+  },
+
   async toggleFavorite(foodId: string): Promise<Food | null> {
     const foods = await this.getFoods();
     const idx = foods.findIndex((f) => f.id === foodId);

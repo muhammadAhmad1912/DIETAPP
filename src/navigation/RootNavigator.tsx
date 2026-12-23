@@ -21,6 +21,7 @@ import { SettingsScreen } from '@/screens/settings/SettingsScreen';
 import { AddInventoryItemScreen } from '@/screens/inventory/AddInventoryItemScreen';
 import { InventoryItemDetailScreen } from '@/screens/inventory/InventoryItemDetailScreen';
 import { FavoritesScreen } from '@/screens/foods/FavoritesScreen';
+import { PresetFormScreen } from '@/screens/foods/PresetFormScreen';
 import { CanIEatThisScreen } from '@/screens/foods/CanIEatThisScreen';
 import { MealPlannerScreen } from '@/screens/meals/MealPlannerScreen';
 import { GroceryListScreen } from '@/screens/meals/GroceryListScreen';
@@ -186,6 +187,11 @@ export function RootNavigator() {
               name="GroceryList"
               component={GroceryListScreen}
               options={{ title: '', animation: 'fade_from_bottom' }}
+            />
+            <Stack.Screen
+              name="PresetForm"
+              component={PresetFormScreen}
+              options={{ title: '', animation: 'slide_from_right' }}
             />
             <Stack.Screen
               name="ReceiptScan"

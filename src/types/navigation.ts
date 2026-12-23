@@ -30,6 +30,8 @@ export type RootStackParamList = {
   AddInventoryItem: { barcode?: string } | undefined;
   InventoryItemDetail: { itemId: string };
   ReceiptScan: undefined;
+  /** foodId: edit that preset; name: start a new one with it filled in. */
+  PresetForm: { foodId?: string; name?: string } | undefined;
 };
 
 export type MainTabParamList = {
