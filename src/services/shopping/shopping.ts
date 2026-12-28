@@ -166,21 +166,40 @@ export type BoughtUndo = {
   createdPantryId: string | null;
 };
 
-export type BoughtResult = { undo: BoughtUndo; name: string; amount: number; unit: string };
+export type BoughtResult = {
+  undo: BoughtUndo;
+  name: string;
+  amount: number;
+  unit: string;
+  /** False when it was only ticked off (not something kept in the pantry). */
+  inPantry: boolean;
+};
+
+/** The pantry item a list entry restocks, if there is one. */
+export function pantryMatch(pantry: InventoryItem[], g: GroceryItem): InventoryItem | null {
+  return (
+    (g.pantry_item_id ? pantry.find((p) => p.id === g.pantry_item_id) : undefined) ??
+    matchPantryItem(pantry, { name: g.name })
+  );
+}
 
 /**
- * Tick off: the item goes into the pantry (topping up a match or adding a
- * new one) and is marked bought. Returns what's needed to undo it.
+ * Tick off. Something already kept in the pantry is topped up; anything else
+ * is only marked bought, because the pantry is for grab-and-eat food, not
+ * every ingredient. `addNew` puts it in the pantry anyway (the "Add to
+ * pantry" button, and receipts). Returns what's needed to undo it.
  */
-export async function markBought(groceryId: string, userId: string): Promise<BoughtResult | null> {
+export async function markBought(
+  groceryId: string,
+  userId: string,
+  { addNew = false }: { addNew?: boolean } = {},
+): Promise<BoughtResult | null> {
   const list = await getShoppingList();
   const g = list.items.find((i) => i.id === groceryId);
   if (!g) return null;
   const pantry = await getPantryItems();
   const now = new Date().toISOString();
-  const match =
-    (g.pantry_item_id ? pantry.find((p) => p.id === g.pantry_item_id) : undefined) ??
-    matchPantryItem(pantry, { name: g.name });
+  const match = pantryMatch(pantry, g);
 
   let result: BoughtResult;
   if (match) {
@@ -199,6 +218,15 @@ export async function markBought(groceryId: string, userId: string): Promise<Bou
       name: match.name,
       amount,
       unit: match.unit,
+      inPantry: true,
+    };
+  } else if (!addNew) {
+    result = {
+      undo: { groceryId, pantryBefore: null, createdPantryId: null },
+      name: g.name,
+      amount: 0,
+      unit: g.unit ?? '',
+      inPantry: false,
     };
   } else {
     const food = g.food_id ? (await localRepo.getFoods()).find((f) => f.id === g.food_id) : undefined;
@@ -236,6 +264,7 @@ export async function markBought(groceryId: string, userId: string): Promise<Bou
       name: item.name,
       amount,
       unit,
+      inPantry: true,
     };
   }
 
@@ -297,7 +326,7 @@ export async function addReceiptToPantry(lines: ReceiptLine[], userId: string): 
     if (!g) continue;
     // The receipt amount wins over the list amount.
     await setShoppingQuantity(g.id, line.quantity, line.unit);
-    if (await markBought(g.id, userId)) added += 1;
+    if (await markBought(g.id, userId, { addNew: true })) added += 1;
   }
   return added;
 }

@@ -14,6 +14,7 @@ import type {
   MealType,
   MealWithItems,
   Profile,
+  SavedMeal,
   WeightLog,
 } from '@/types/models';
 import { subscribeRemoteChanges } from '@/services/sync/engine';
@@ -28,6 +29,11 @@ import {
 import { localRepo } from '@/services/local/repository';
 import { isRestaurant } from '@/services/presets/presets';
 import { isMyPreset, isPresetId, MY_PRESET, type PresetInput } from '@/utils/presets';
+import {
+  deleteSavedMeal as removeSavedMeal,
+  getSavedMeals,
+  saveSavedMeal as storeSavedMeal,
+} from '@/services/savedMeals/savedMeals';
 import { toDateKey } from '@/utils/dates';
 import { WATER_INCREMENT_ML } from '@/constants/config';
 
@@ -42,6 +48,9 @@ interface AppDataContextValue {
   myPresets: Food[];
   savePreset: (input: PresetInput & { id?: string }) => Promise<void>;
   deleteFood: (foodId: string) => Promise<void>;
+  savedMeals: SavedMeal[];
+  saveSavedMeal: typeof storeSavedMeal;
+  deleteSavedMeal: typeof removeSavedMeal;
   weightLogs: WeightLog[];
   selectedDate: string;
   setSelectedDate: (date: string) => void;
@@ -95,11 +104,12 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const [favorites, setFavorites] = useState<Food[]>([]);
   const [recentFoods, setRecentFoods] = useState<Food[]>([]);
   const [myPresets, setMyPresets] = useState<Food[]>([]);
+  const [savedMeals, setSavedMeals] = useState<SavedMeal[]>([]);
   const [weightLogs, setWeightLogs] = useState<WeightLog[]>([]);
   const [selectedDate, setSelectedDate] = useState(toDateKey());
 
   const refresh = useCallback(async () => {
-    const [p, g, totals, favs, recent, weights, foods] = await Promise.all([
+    const [p, g, totals, favs, recent, weights, foods, saved] = await Promise.all([
       localRepo.getProfile(),
       localRepo.getGoals(),
       localRepo.getDailyTotals(selectedDate),
@@ -107,6 +117,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       localRepo.getRecentFoods(),
       localRepo.getWeightLogs(),
       localRepo.getFoods(),
+      getSavedMeals(),
     ]);
     setProfile(p);
     setGoals(g);
@@ -114,6 +125,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     setFavorites(favs);
     setRecentFoods(recent);
     setMyPresets(foods.filter(isMyPreset).sort((a, b) => a.name.localeCompare(b.name)));
+    setSavedMeals(saved);
     setWeightLogs(weights);
     setReady(true);
   }, [selectedDate]);
@@ -314,6 +326,22 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     [refresh],
   );
 
+  const saveSavedMeal = useCallback(
+    async (input: Parameters<typeof storeSavedMeal>[0]) => {
+      await storeSavedMeal(input);
+      await refresh();
+    },
+    [refresh],
+  );
+
+  const deleteSavedMeal = useCallback(
+    async (id: string) => {
+      await removeSavedMeal(id);
+      await refresh();
+    },
+    [refresh],
+  );
+
   const searchFoods = useCallback(
     (query: string) => localRepo.searchFoods(query),
     [],
@@ -336,6 +364,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       myPresets,
       savePreset,
       deleteFood,
+      savedMeals,
+      saveSavedMeal,
+      deleteSavedMeal,
       weightLogs,
       selectedDate,
       setSelectedDate,
@@ -364,6 +395,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       myPresets,
       savePreset,
       deleteFood,
+      savedMeals,
+      saveSavedMeal,
+      deleteSavedMeal,
       weightLogs,
       selectedDate,
       refresh,

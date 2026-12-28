@@ -21,6 +21,7 @@ import {
   clearBought,
   getShoppingList,
   markBought,
+  pantryMatch,
   removeFromShopping,
   setShoppingQuantity,
   skipSuggestion,
@@ -28,7 +29,7 @@ import {
   toBuy,
   undoBought,
 } from '@/services/shopping/shopping';
-import { formatAmount, stepFor, usualAmount } from '@/services/supabase/inventory';
+import { formatAmount, getPantryItems, stepFor, usualAmount } from '@/services/supabase/inventory';
 import { subscribeRemoteChanges } from '@/services/sync/engine';
 import { Gutter, Spacing } from '@/theme/tokens';
 import type { InventoryItem } from '@/types/database';
@@ -57,7 +58,8 @@ function noteOf(g: GroceryItem): string | null {
 
 /**
  * The shopping list, tied to the pantry: running-low items are suggested,
- * ticking something off puts it straight into the pantry (with Undo).
+ * ticking off something you keep in the pantry tops it up (with Undo);
+ * anything else is just marked bought, with a button to add it.
  */
 export function ShoppingView({ header, bottomPad = 0 }: { header?: React.ReactNode; bottomPad?: number }) {
   const { colors } = useTheme();
@@ -104,6 +106,14 @@ export function ShoppingView({ header, bottomPad = 0 }: { header?: React.ReactNo
     const res = await markBought(g.id, user.id);
     await Promise.all([load(), refreshPantry()]);
     if (!res) return;
+    if (!res.inPantry) {
+      showToast({
+        message: `${res.name} bought`,
+        actionLabel: 'Add to pantry',
+        onAction: () => putInPantry(g),
+      });
+      return;
+    }
     showToast({
       message: `${res.name} is in your pantry · +${formatAmount(res.amount, res.unit)}`,
       actionLabel: 'Undo',
@@ -112,6 +122,22 @@ export function ShoppingView({ header, bottomPad = 0 }: { header?: React.ReactNo
         await Promise.all([load(), refreshPantry()]);
       },
     });
+  };
+
+  const putInPantry = async (g: GroceryItem) => {
+    if (!user) return;
+    // Looks it up again: it may have been put back or cleared since.
+    const now = (await getShoppingList()).items.find((i) => i.id === g.id);
+    if (!now?.checked || pantryMatch(await getPantryItems(), now)) return;
+    const res = await markBought(g.id, user.id, { addNew: true });
+    await Promise.all([load(), refreshPantry()]);
+    if (res) showToast({ message: `${res.name} is in your pantry` });
+  };
+
+  const putBack = async (g: GroceryItem) => {
+    void Haptics.selectionAsync();
+    await undoBought({ groceryId: g.id, pantryBefore: null, createdPantryId: null });
+    await load();
   };
 
   const step = async (g: GroceryItem, dir: 1 | -1) => {
@@ -337,16 +363,34 @@ export function ShoppingView({ header, bottomPad = 0 }: { header?: React.ReactNo
             </Pressable>
           </Pressable>
           {showBought
-            ? bought.map((g) => (
+            ? bought.map((g) => {
+                const stocked = pantryMatch(pantry, g) != null;
+                return (
                 <Animated.View key={`b-${g.id}`} entering={IN} exiting={OUT} style={styles.boughtRow}>
-                  <View style={[styles.check, styles.checkOn, { backgroundColor: colors.primary, borderColor: colors.primary }]}>
+                  <Pressable
+                    onPress={() => void putBack(g)}
+                    disabled={stocked}
+                    hitSlop={10}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: true, disabled: stocked }}
+                    accessibilityLabel={`Put ${g.name} back on the list`}
+                    style={[styles.check, styles.checkOn, { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                  >
                     <Check size={13} color={colors.background} strokeWidth={3} />
-                  </View>
+                  </Pressable>
                   <AppText variant="body" muted style={{ flex: 1, textDecorationLine: 'line-through' }} numberOfLines={1}>
                     {g.name}
                   </AppText>
+                  {stocked ? null : (
+                    <Pressable onPress={() => void putInPantry(g)} hitSlop={10} accessibilityRole="button">
+                      <AppText variant="labelM" color={colors.primary}>
+                        Add to pantry
+                      </AppText>
+                    </Pressable>
+                  )}
                 </Animated.View>
-              ))
+                );
+              })
             : null}
         </Animated.View>
       ) : null}

@@ -12,6 +12,7 @@ import { linking } from './linking';
 import { AuthScreen } from '@/screens/auth/AuthScreen';
 import { OnboardingScreen } from '@/screens/onboarding/OnboardingScreen';
 import { AddMealScreen } from '@/screens/meals/AddMealScreen';
+import { SaveMealScreen } from '@/screens/meals/SaveMealScreen';
 import { MealDetailScreen } from '@/screens/meals/MealDetailScreen';
 import { FoodSearchScreen } from '@/screens/foods/FoodSearchScreen';
 import { BarcodeScannerScreen } from '@/screens/foods/BarcodeScannerScreen';
@@ -187,6 +188,11 @@ export function RootNavigator() {
               name="GroceryList"
               component={GroceryListScreen}
               options={{ title: '', animation: 'fade_from_bottom' }}
+            />
+            <Stack.Screen
+              name="SaveMeal"
+              component={SaveMealScreen}
+              options={{ title: '', animation: 'slide_from_right' }}
             />
             <Stack.Screen
               name="PresetForm"

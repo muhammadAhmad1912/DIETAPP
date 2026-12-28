@@ -35,8 +35,10 @@ import type {
   Profile,
   WaterLog,
   WeightLog,
+  SavedMeal,
 } from '@/types/models';
 import { toDateKey } from '@/utils/dates';
+import { cleanSavedItems } from '@/utils/savedMeals';
 import { isUuid, toUuid } from '@/utils/uuid';
 
 // Untyped view of the same client: the engine works over many tables generically.
@@ -54,7 +56,8 @@ type TableName =
   | 'weight_logs'
   | 'water_logs'
   | 'meal_plan_items'
-  | 'grocery_items';
+  | 'grocery_items'
+  | 'saved_meals';
 
 /** Push order: parents before children (foreign keys). */
 const TABLES: TableName[] = [
@@ -67,6 +70,7 @@ const TABLES: TableName[] = [
   'water_logs',
   'meal_plan_items',
   'grocery_items',
+  'saved_meals',
 ];
 
 /** Storage keys whose writes should schedule a sync. */
@@ -81,6 +85,7 @@ const SYNCED_KEYS = new Set<StorageKey>([
   StorageKeys.WATER_LOGS,
   StorageKeys.MEAL_PLANS,
   StorageKeys.GROCERY_LIST,
+  StorageKeys.SAVED_MEALS,
   StorageKeys.NOTIFICATIONS,
   StorageKeys.PANTRY,
 ]);
@@ -164,12 +169,13 @@ interface LocalData {
   grocery: GroceryList | null;
   notifications: NotificationSettings | null;
   pantry: InventoryItem[];
+  savedMeals: SavedMeal[];
   /** Account the data is being synced for (keeps generated ids per account). */
   uid: string;
 }
 
 async function readLocal(uid: string): Promise<LocalData> {
-  const [profile, goals, foods, favIds, meals, items, weights, water, plans, grocery, notifications, pantry] =
+  const [profile, goals, foods, favIds, meals, items, weights, water, plans, grocery, notifications, pantry, savedMeals] =
     await Promise.all([
       cacheGet<Profile>(StorageKeys.PROFILE),
       cacheGet<Goals>(StorageKeys.GOALS),
@@ -183,6 +189,7 @@ async function readLocal(uid: string): Promise<LocalData> {
       cacheGet<GroceryList>(StorageKeys.GROCERY_LIST),
       cacheGet<NotificationSettings>(StorageKeys.NOTIFICATIONS),
       cacheGet<InventoryItem[]>(StorageKeys.PANTRY),
+      cacheGet<SavedMeal[]>(StorageKeys.SAVED_MEALS),
     ]);
   return {
     profile,
@@ -197,6 +204,7 @@ async function readLocal(uid: string): Promise<LocalData> {
     grocery,
     notifications,
     pantry: pantry ?? [],
+    savedMeals: savedMeals ?? [],
     uid,
   };
 }
@@ -351,6 +359,13 @@ function serverRows(d: LocalData): Record<TableName, Row[]> {
       g.pantry_item_id && pantryIds.has(g.pantry_item_id) ? toUuid(g.pantry_item_id) : null,
   }));
 
+  const saved_meals: Row[] = d.savedMeals.map((m) => ({
+    id: toUuid(m.id),
+    name: m.name,
+    meal_type: m.meal_type,
+    items: cleanSavedItems(m.items),
+  }));
+
   const seenPantryBarcodes = new Set<string>();
   const nn = (v: unknown) => (v == null || v === '' ? null : r1(Math.max(0, Number(v))));
   const inventory_items: Row[] = d.pantry.map((p) => {
@@ -391,6 +406,7 @@ function serverRows(d: LocalData): Record<TableName, Row[]> {
     water_logs,
     meal_plan_items,
     grocery_items,
+    saved_meals,
   };
 }
 
@@ -935,6 +951,15 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
     }
   }
 
+  d.savedMeals = simple<SavedMeal>('saved_meals', d.savedMeals, (r) => ({
+    id: r.id,
+    name: r.name,
+    meal_type: r.meal_type,
+    items: cleanSavedItems(r.items),
+    created_at: r.created_at ?? now,
+    updated_at: r.updated_at ?? now,
+  }));
+
   // reminder settings
   if (settings && settings.notifications && Object.keys(settings.notifications).length) {
     const untouched = !d.notifications || JSON.stringify(d.notifications) === state.settingsSig;
@@ -980,6 +1005,7 @@ async function pull(uid: string, state: SyncState): Promise<boolean> {
       d.grocery ? cacheSet(StorageKeys.GROCERY_LIST, d.grocery) : Promise.resolve(),
       d.notifications ? cacheSet(StorageKeys.NOTIFICATIONS, d.notifications) : Promise.resolve(),
       cacheSet(StorageKeys.PANTRY, d.pantry),
+      cacheSet(StorageKeys.SAVED_MEALS, d.savedMeals),
     ]);
   } finally {
     applyingRemote = false;

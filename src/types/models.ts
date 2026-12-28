@@ -176,6 +176,29 @@ export interface DayMealPlan {
   updated_at: string;
 }
 
+/** A food inside a saved meal; nutrition is for `grams`. */
+export interface SavedMealItem {
+  food_id: string | null;
+  food_name: string;
+  brand: string | null;
+  grams: number;
+  serving_size_g: number;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+}
+
+/** A set of foods the user logs together, e.g. "My breakfast". */
+export interface SavedMeal {
+  id: string;
+  name: string;
+  meal_type: MealType;
+  items: SavedMealItem[];
+  created_at: string;
+  updated_at: string;
+}
+
 /** Aggregated shopping item built from meal plans. */
 export interface GroceryItem {
   /** Stable key: food_id or normalized name. */

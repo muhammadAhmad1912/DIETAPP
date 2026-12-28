@@ -33,7 +33,7 @@ export function GroceryListScreen() {
                 Shopping list
               </AppText>
               <AppText variant="body" muted style={{ marginTop: 4 }}>
-                Tick things off as you buy them and they go into your pantry.
+                Tick things off as you buy them. Food you keep in your pantry is topped up.
               </AppText>
             </View>
           }

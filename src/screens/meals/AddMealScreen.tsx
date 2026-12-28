@@ -35,6 +35,7 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
 import { PlannedMealPrompt, type PlannedMealChoice } from '@/components/ui/PlannedMealPrompt';
+import { SavedMealRow } from '@/components/foods/SavedMealRow';
 import { FoodListItem } from '@/components/foods/FoodListItem';
 import { FoodTile, macroColor } from '@/components/foods/FoodTile';
 import { PresetBrowser } from '@/components/foods/PresetBrowser';
@@ -47,7 +48,7 @@ import { localRepo } from '@/services/local/repository';
 import { getDayPlan } from '@/services/mealPlan/mealPlan';
 import { usePresets } from '@/services/presets/presets';
 import { Fonts, Gutter, Spacing } from '@/theme/tokens';
-import type { Food, FoodSuggestion, MealType, PlannedFoodItem } from '@/types/models';
+import type { Food, FoodSuggestion, MealType, PlannedFoodItem, SavedMeal } from '@/types/models';
 import type { RootStackParamList } from '@/types/navigation';
 import { filterSuggestions, suggestionDetail } from '@/utils/foodSuggestions';
 import {
@@ -67,6 +68,7 @@ import {
   stepForFood,
   type PresetMeal,
 } from '@/utils/presets';
+import { isSavedOnlyId, savedMealEntries, sortSavedMeals } from '@/utils/savedMeals';
 import { plannedItemToDraftEntry } from '@/utils/plannedMeal';
 import { scaleByGrams } from '@/utils/nutrition';
 import { toDateKey } from '@/utils/dates';
@@ -78,6 +80,7 @@ const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
 ];
 /** The suggestion rail is topped up with library ideas to this many cards. */
 const RAIL_SIZE = 8;
+const SAVED_SHOWN = 3;
 
 /** "Log food": meal pills, search + scan, suggestions that fit, quick picks, sticky tray. */
 export function AddMealScreen() {
@@ -90,6 +93,7 @@ export function AddMealScreen() {
     recentFoods,
     favorites,
     myPresets,
+    savedMeals,
     addMeal,
     searchFoods,
     getSuggestedFoods,
@@ -117,6 +121,7 @@ export function AddMealScreen() {
     (route.params?.mealType as MealType) || 'lunch',
   );
   const [tab, setTab] = useState<Tab>('mine');
+  const [allSaved, setAllSaved] = useState(false);
   const { rows: presets } = usePresets();
   const [query, setQuery] = useState('');
   const [searchActive, setSearchActive] = useState(false);
@@ -302,26 +307,23 @@ export function AddMealScreen() {
     return best?.id ?? null;
   }, [rail, remainingKcal]);
 
-  const save = async () => {
-    if (!items.length) {
-      Alert.alert('Add at least one food');
-      return;
-    }
+  const logFoods = async (entries: { food: Food; grams: number }[]) => {
     setSaving(true);
     try {
       // Library meals become your own foods once logged.
       const ids = new Map<string, string>();
-      for (const { food } of items) {
+      for (const { food } of entries) {
         if (isPresetId(food.id)) ids.set(food.id, (await localRepo.savePresetFood(food)).id);
       }
       const saved = await addMeal({
         name: mealLabel,
         meal_type: mealType,
-        items: items.map(({ food, grams }) => {
+        items: entries.map(({ food, grams }) => {
           const n = scaleByGrams(food, grams);
+          const fromPantry = food.id.startsWith('inv-');
           return {
-            food_id: food.id.startsWith('inv-') ? null : ids.get(food.id) ?? food.id,
-            pantry_item_id: food.id.startsWith('inv-') ? food.id.slice(4) : null,
+            food_id: fromPantry || isSavedOnlyId(food.id) ? null : ids.get(food.id) ?? food.id,
+            pantry_item_id: fromPantry ? food.id.slice(4) : null,
             food_name: food.name,
             servings: n.servings,
             serving_size_g: n.serving_size_g,
@@ -341,6 +343,22 @@ export function AddMealScreen() {
       throw e;
     }
   };
+
+  const save = async () => {
+    if (!items.length) {
+      Alert.alert('Add at least one food');
+      return;
+    }
+    await logFoods(items);
+  };
+
+  const addSaved = async (meal: SavedMeal) => {
+    const entries = savedMealEntries(meal, await localRepo.getFoods());
+    entries.forEach(({ food, grams }) => addFood(food, grams));
+    setQuery('');
+  };
+  const logSaved = async (meal: SavedMeal) =>
+    logFoods(savedMealEntries(meal, await localRepo.getFoods()));
 
   const close = () => {
     if (navigation.canGoBack()) navigation.goBack();
@@ -409,6 +427,22 @@ export function AddMealScreen() {
   const q = query.trim();
   const otherResults = searchResults.filter(
     (f) => !matchedSuggestions.some((s) => s.food.id === f.id),
+  );
+  const savedSorted = sortSavedMeals(savedMeals, mealType);
+  const savedResults = q
+    ? savedSorted.filter((m) => m.name.toLowerCase().includes(q.toLowerCase())).slice(0, 6)
+    : [];
+  // With an empty basket the pill logs straight away; otherwise it joins the basket.
+  const renderSaved = (m: SavedMeal) => (
+    <SavedMealRow
+      key={m.id}
+      meal={m}
+      action={items.length ? 'Add' : 'Log'}
+      disabled={saving}
+      onAction={() => void (items.length ? addSaved(m) : logSaved(m))}
+      onOpen={() => void addSaved(m)}
+      onEdit={() => navigation.navigate('SaveMeal', { savedId: m.id })}
+    />
   );
   const pantryResults = otherResults.filter((f) => f.id.startsWith('inv-')).slice(0, 10);
   const foodResults = otherResults.filter((f) => !f.id.startsWith('inv-')).slice(0, 10);
@@ -502,6 +536,12 @@ export function AddMealScreen() {
 
         {q ? (
           <Animated.View entering={FadeIn.duration(180)} style={[styles.pad, styles.section]}>
+            {savedResults.length ? (
+              <View style={{ marginBottom: Spacing.lg }}>
+                <SectionHeader title="Saved meals" />
+                {savedResults.map(renderSaved)}
+              </View>
+            ) : null}
             {matchedSuggestions.length > 0 ? (
               <>
                 <SectionHeader title={`Usual for ${mealLabel.toLowerCase()}`} />
@@ -515,7 +555,7 @@ export function AddMealScreen() {
                 )}
               </>
             ) : null}
-            {otherResults.length + matchedSuggestions.length + presetResults.length === 0 ? (
+            {otherResults.length + matchedSuggestions.length + presetResults.length + savedResults.length === 0 ? (
               <AppText muted style={{ marginTop: Spacing.md }}>
                 No matches for “{q}”. Try scanning the barcode, or add it below.
               </AppText>
@@ -579,6 +619,25 @@ export function AddMealScreen() {
           </Animated.View>
         ) : (
           <>
+            {savedSorted.length ? (
+              <View style={[styles.pad, styles.section]}>
+                <SectionHeader title="Saved meals" meta="Hold to edit" />
+                {(allSaved ? savedSorted : savedSorted.slice(0, SAVED_SHOWN)).map(renderSaved)}
+                {savedSorted.length > SAVED_SHOWN ? (
+                  <Pressable
+                    onPress={() => setAllSaved((v) => !v)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    style={{ paddingTop: Spacing.sm }}
+                  >
+                    <AppText variant="labelM" color={colors.primary}>
+                      {allSaved ? 'Show fewer' : `Show all ${savedSorted.length}`}
+                    </AppText>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+
             {rail.length > 0 ? (
               <View style={styles.section}>
                 <View style={[styles.pad, styles.railHead]}>
@@ -729,6 +788,16 @@ export function AddMealScreen() {
                 </View>
               ))}
             </View>
+            <Pressable
+              onPress={() => navigation.navigate('SaveMeal', { mealType })}
+              hitSlop={8}
+              accessibilityRole="button"
+              style={{ paddingBottom: 14 }}
+            >
+              <AppText variant="labelM" color={colors.primary}>
+                Save these as a meal
+              </AppText>
+            </Pressable>
             <Hairline style={{ marginBottom: 12 }} />
           </Animated.View>
         ) : null}

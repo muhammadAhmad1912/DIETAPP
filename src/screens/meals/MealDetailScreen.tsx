@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { format } from 'date-fns';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
@@ -20,7 +21,7 @@ import type { RootStackParamList } from '@/types/navigation';
 /** A logged meal: totals, macro split and each food. */
 export function MealDetailScreen() {
   const { colors } = useTheme();
-  const navigation = useNavigation();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'MealDetail'>>();
   const { deleteMeal } = useAppData();
   const [meal, setMeal] = useState<MealWithItems | null>(null);
@@ -126,9 +127,15 @@ export function MealDetailScreen() {
       ))}
 
       <Button
+        title="Save to log again"
+        style={{ marginTop: Spacing.xxl }}
+        disabled={!meal.items.length}
+        onPress={() => navigation.navigate('SaveMeal', { mealId: meal.id })}
+      />
+      <Button
         title="Delete meal"
         variant="danger"
-        style={{ marginTop: Spacing.xxl }}
+        style={{ marginTop: Spacing.sm }}
         onPress={() => {
           Alert.alert('Delete meal?', 'This cannot be undone.', [
             { text: 'Cancel', style: 'cancel' },

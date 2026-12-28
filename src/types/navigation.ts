@@ -1,4 +1,5 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
+import type { MealType } from '@/types/models';
 
 export type RootStackParamList = {
   Auth: undefined;
@@ -31,6 +32,8 @@ export type RootStackParamList = {
   InventoryItemDetail: { itemId: string };
   ReceiptScan: undefined;
   /** foodId: edit that preset; name: start a new one with it filled in. */
+  /** From a logged meal, from the basket (mealType only), or edit a saved one. */
+  SaveMeal: { mealId?: string; savedId?: string; mealType?: MealType };
   PresetForm: { foodId?: string; name?: string } | undefined;
 };
 
