@@ -6,6 +6,8 @@ import { ChevronRight } from 'lucide-react-native';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Hairline } from '@/components/ui/Hairline';
+import { Segmented } from '@/components/ui/Segmented';
+import { MonthList } from '@/components/trends/MonthList';
 import { LoadingBlock } from '@/components/ui/LoadingBlock';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -16,12 +18,13 @@ import type { RootStackParamList } from '@/types/navigation';
 import { friendlyDateLabel } from '@/utils/dates';
 import { formatLitres } from '@/utils/water';
 
-/** Daily log — the last three weeks, one open row per day with a goal bar. */
+/** Daily log — the last three weeks by day, or everything by month. */
 export function DailyHistoryScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { goals } = useAppData();
   const [rows, setRows] = useState<DailyTotals[] | null>(null);
+  const [view, setView] = useState<'days' | 'months'>('days');
 
   useEffect(() => {
     void (async () => {
@@ -38,10 +41,24 @@ export function DailyHistoryScreen() {
         Daily log
       </AppText>
       <AppText variant="labelM" muted style={styles.sub}>
-        Last 3 weeks · tap a day to see its meals
+        {view === 'days'
+          ? 'Last 3 weeks · tap a day to see its meals'
+          : 'Averages for the days you logged · tap a month for more'}
       </AppText>
+      <View style={styles.tabs}>
+        <Segmented
+          options={[
+            { value: 'days', label: 'Days' },
+            { value: 'months', label: 'Months' },
+          ]}
+          value={view}
+          onChange={setView}
+        />
+      </View>
 
-      {!rows ? (
+      {view === 'months' ? (
+        <MonthList />
+      ) : !rows ? (
         <LoadingBlock label="Loading your days…" />
       ) : rows.length === 0 ? (
         <AppText variant="body" muted>
@@ -99,7 +116,8 @@ export function DailyHistoryScreen() {
 }
 
 const styles = StyleSheet.create({
-  sub: { marginTop: 4, marginBottom: Spacing.lg },
+  sub: { marginTop: 4, marginBottom: Spacing.md },
+  tabs: { marginBottom: Spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
   top: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   track: { height: 6, borderRadius: 3, overflow: 'hidden' },

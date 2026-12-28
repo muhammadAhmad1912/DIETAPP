@@ -6,6 +6,7 @@ import type { Goals } from '@/types/models';
 import { coachTips, weeklyRecap, type CoachDay, type WeeklyRecap } from '@/utils/coaching';
 import { toDateKey } from '@/utils/dates';
 import { inventoryToFood } from '@/utils/foodHelpers';
+import type { EatenFood } from '@/utils/months';
 import { buildWeightSeries } from '@/utils/weightTrend';
 
 export type Coaching = {
@@ -16,16 +17,14 @@ export type Coaching = {
   tips: string[];
 };
 
-/** Reads the logs on this phone, so it works with no internet. */
-export async function getCoaching(goals: Goals | null, waterGoalMl: number): Promise<Coaching> {
-  const [meals, items, water, weights, foods, pantry] = await Promise.all([
+/** Every day with a meal or water, oldest → newest, and each food eaten. */
+export async function loadDays(): Promise<{ days: CoachDay[]; eaten: EatenFood[] }> {
+  const [meals, items, water] = await Promise.all([
     localRepo.getMeals(),
     localRepo.getMealItems(),
     localRepo.getWaterLogs(),
-    localRepo.getWeightLogs(),
-    localRepo.getFoods(),
-    fetchInventory(),
   ]);
+  const eaten: EatenFood[] = [];
 
   const byDate = new Map<string, CoachDay>();
   const dayFor = (date: string) => {
@@ -42,6 +41,7 @@ export async function getCoaching(goals: Goals | null, waterGoalMl: number): Pro
   for (const it of items) {
     const m = mealById.get(it.meal_id);
     if (!m) continue;
+    eaten.push({ date: m.date, name: it.food_name });
     const d = dayFor(m.date);
     d.calories += it.calories;
     d.protein_g += it.protein_g;
@@ -53,9 +53,19 @@ export async function getCoaching(goals: Goals | null, waterGoalMl: number): Pro
   }
   for (const w of water) dayFor(toDateKey(w.logged_at)).water_ml += w.amount_ml;
 
+  return { days: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)), eaten };
+}
+
+/** Reads the logs on this phone, so it works with no internet. */
+export async function getCoaching(goals: Goals | null, waterGoalMl: number): Promise<Coaching> {
+  const [{ days }, weights, foods, pantry] = await Promise.all([
+    loadDays(),
+    localRepo.getWeightLogs(),
+    localRepo.getFoods(),
+    fetchInventory(),
+  ]);
   const now = new Date();
   const today = toDateKey(now);
-  const days = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   const recently = subDays(now, 60).getTime();
 
   return {

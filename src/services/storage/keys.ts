@@ -21,6 +21,8 @@ export const StorageKeys = {
   PRESET_MEALS: '@diet/preset_meals',
   /** Which photo file belongs to which food, per account; never synced. */
   FOOD_PHOTOS: '@diet/food_photos',
+  /** Last copy of the months kept after 2 years; read-only, never uploaded. */
+  MONTHS: '@diet/months',
   KEEP_SIGNED_IN: '@auth/keep_signed_in',
 } as const;
 

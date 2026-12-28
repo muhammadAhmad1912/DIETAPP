@@ -10,6 +10,29 @@ export interface Database {
   public: {
     Tables: {
       /** Shared meal library: the app can only read it. */
+      /** Written only by the server's monthly clean-up. */
+      monthly_summaries: {
+        Row: {
+          user_id: string;
+          month: string;
+          days_logged: number;
+          meals_count: number;
+          avg_calories: number | null;
+          avg_protein_g: number | null;
+          avg_carbs_g: number | null;
+          avg_fat_g: number | null;
+          days_on_target: number;
+          avg_water_ml: number | null;
+          weight_start_kg: number | null;
+          weight_end_kg: number | null;
+          weight_avg_kg: number | null;
+          top_foods: { name: string; times: number }[];
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       preset_meals: {
         Row: {
           id: string;
