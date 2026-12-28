@@ -20,11 +20,22 @@ import { MacroDonut } from '@/components/charts/MacroDonut';
 import { NeonBarChart } from '@/components/charts/NeonBarChart';
 import { NeonLineChart } from '@/components/charts/NeonLineChart';
 import { ConsistencyGrid } from '@/components/charts/ConsistencyGrid';
+import { InsightLine } from '@/components/trends/InsightLine';
+import { WeeklyRecapCard } from '@/components/trends/WeeklyRecapCard';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { getCoaching, type Coaching } from '@/services/analytics/coaching';
 import { TREND_RANGES, getTrends, type TrendRange, type Trends } from '@/services/analytics/trends';
 import { Spacing } from '@/theme/tokens';
 import type { MainTabParamList, RootStackParamList } from '@/types/navigation';
+import {
+  calorieLine,
+  finishedDays,
+  macroLine,
+  streakLine,
+  topFoodsLine,
+  weightLine,
+} from '@/utils/coaching';
 import { analyzeWeightTrend, buildWeightSeries } from '@/utils/weightTrend';
 
 type TrendsNav = CompositeNavigationProp<
@@ -47,6 +58,8 @@ export function TrendsScreen() {
   const { goals, weightLogs, profile } = useAppData();
   const [range, setRange] = useState<TrendRange>('week');
   const [data, setData] = useState<Trends | null>(null);
+  const [coach, setCoach] = useState<Coaching | null>(null);
+  const waterGoal = profile?.water_goal_ml ?? 0;
 
   useFocusEffect(
     useCallback(() => {
@@ -59,6 +72,21 @@ export function TrendsScreen() {
       };
     }, [range, goals]),
   );
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void getCoaching(goals, waterGoal).then((c) => {
+        if (active) setCoach(c);
+      });
+      return () => {
+        active = false;
+      };
+    }, [goals, waterGoal]),
+  );
+
+  // Finished days in the chosen range; today would drag the averages down.
+  const done = data && coach ? finishedDays(coach.days, data.startDate, coach.today) : null;
 
   const weight = useMemo(() => {
     const all = buildWeightSeries(weightLogs, 400);
@@ -128,6 +156,23 @@ export function TrendsScreen() {
       <HudPanel label="Last 5 weeks">
         <ConsistencyGrid cells={data?.heatmap ?? []} />
       </HudPanel>
+      {data && coach ? (
+        <InsightLine
+          text={streakLine({
+            streak: data.streak,
+            longest: data.longestStreak,
+            loggedToday: coach.days.some((d) => d.date === coach.today && d.meals > 0),
+          })}
+        />
+      ) : null}
+
+      {/* Last week */}
+      {coach ? (
+        <>
+          <SectionHeader title="Last week" size="l" meta={coach.recap.label} style={styles.section} />
+          <WeeklyRecapCard recap={coach.recap} tips={coach.tips} />
+        </>
+      ) : null}
 
       {/* Average intake */}
       <SectionHeader title="Average intake" size="l" meta={rangeLabel} style={styles.section} />
@@ -201,6 +246,7 @@ export function TrendsScreen() {
           ))}
         </View>
       </HudPanel>
+      {done ? <InsightLine text={calorieLine(done, goals?.calorie_goal)} /> : null}
       <AppText variant="labelS" faint style={styles.hint}>
         Drag across the chart to read each {range === 'quarter' ? 'week' : range === 'year' ? 'month' : 'day'}.
       </AppText>
@@ -238,6 +284,7 @@ export function TrendsScreen() {
           centerSub="kcal"
         />
       </View>
+      {done ? <InsightLine text={macroLine(done, goals)} /> : null}
 
       {/* Weight */}
       <SectionHeader
@@ -275,6 +322,7 @@ export function TrendsScreen() {
           emptyLabel="Log two weigh-ins to see your trend"
         />
       </HudPanel>
+      <InsightLine text={weightLine(weight.trend, profile?.goal)} />
 
       {/* Most eaten */}
       {data && data.topFoods.length > 0 ? (
@@ -306,6 +354,7 @@ export function TrendsScreen() {
               </View>
             </View>
           ))}
+          <InsightLine text={topFoodsLine(data.topFoods)} />
         </>
       ) : null}
     </Screen>
