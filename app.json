@@ -63,7 +63,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Diet Tracker to access your camera for barcode scanning.",
+          "cameraPermission": "Allow Diet Tracker to use the camera to scan barcodes and take food photos.",
           "barcodeScannerEnabled": true,
           "recordAudioAndroid": false
         }
@@ -73,6 +73,14 @@
         {
           "icon": "./assets/images/icon.png",
           "color": "#1B7A5A"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Diet Tracker to use a photo you choose as a food picture.",
+          "cameraPermission": "Allow Diet Tracker to use the camera to scan barcodes and take food photos.",
+          "microphonePermission": false
         }
       ],
       "expo-secure-store",

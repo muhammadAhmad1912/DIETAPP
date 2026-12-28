@@ -37,6 +37,7 @@ import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
 import { PlannedMealPrompt, type PlannedMealChoice } from '@/components/ui/PlannedMealPrompt';
 import { SavedMealRow } from '@/components/foods/SavedMealRow';
 import { FoodListItem } from '@/components/foods/FoodListItem';
+import { editFoodPhoto } from '@/components/foods/photoMenu';
 import { FoodTile, macroColor } from '@/components/foods/FoodTile';
 import { PresetBrowser } from '@/components/foods/PresetBrowser';
 import { useAppData } from '@/contexts/AppDataContext';
@@ -44,6 +45,7 @@ import { useInventory } from '@/contexts/InventoryContext';
 import { useMealDraft } from '@/contexts/MealDraftContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { MEAL_TYPES } from '@/constants/config';
+import { useFoodPhoto } from '@/services/photos/foodPhotos';
 import { localRepo } from '@/services/local/repository';
 import { getDayPlan } from '@/services/mealPlan/mealPlan';
 import { usePresets } from '@/services/presets/presets';
@@ -411,7 +413,9 @@ export function AddMealScreen() {
       onAdjust={(delta) => adjustServingsByFoodId(food.id, delta * stepForFood(food))}
       onToggleFavorite={() => void toggleFavoriteFood(food)}
       onLongPress={
-        isMyPreset(food) ? () => navigation.navigate('PresetForm', { foodId: food.id }) : undefined
+        isMyPreset(food)
+          ? () => navigation.navigate('PresetForm', { foodId: food.id })
+          : () => editFoodPhoto(food)
       }
     />
   );
@@ -951,17 +955,19 @@ function SuggestionCard({
   const n = scaleByGrams(food, grams);
   const tint = macroColor(colors, food);
   const inMeal = quantity > 0;
+  const photo = useFoodPhoto(food) ?? food.image_url;
 
   return (
     <View style={{ width: SUG_W, gap: 10 }}>
       <PressableScale
         onPress={inMeal ? () => onAdjust(1) : onAdd}
+        onLongPress={() => editFoodPhoto(food)}
         accessibilityRole="button"
         accessibilityLabel={`Add ${food.name}, ${Math.round(n.calories)} calories`}
         style={[styles.sugArt, { backgroundColor: `${tint}1F`, overflow: 'hidden' }]}
       >
-        {food.image_url ? (
-          <Image source={{ uri: food.image_url }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        {photo ? (
+          <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" />
         ) : (
           <AppText variant="displayXL" color={tint} style={styles.sugInitial}>
             {food.name.trim().charAt(0).toUpperCase()}

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
-  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -608,13 +607,16 @@ function PantryRow({
         accessibilityRole="button"
         style={({ pressed }) => [styles.row, { backgroundColor: colors.background, opacity: pressed ? 0.7 : 1 }]}
       >
-        {item.image_url ? (
-          <Image source={{ uri: item.image_url }} style={styles.thumb} />
-        ) : (
-          <FoodTile
-            food={{ name: item.name, protein_g: item.protein_g ?? 0, carbs_g: item.carbs_g ?? 0, fat_g: item.fat_g ?? 0 }}
-          />
-        )}
+        <FoodTile
+          food={{
+            name: item.name,
+            brand: item.brand,
+            image_url: item.image_url,
+            protein_g: item.protein_g ?? 0,
+            carbs_g: item.carbs_g ?? 0,
+            fat_g: item.fat_g ?? 0,
+          }}
+        />
         <View style={{ flex: 1, gap: 2 }}>
           <AppText variant="bodyL" numberOfLines={1}>
             {item.name}
@@ -818,7 +820,6 @@ const styles = StyleSheet.create({
   listLabel: { marginTop: Spacing.xl, marginBottom: Spacing.xs },
   groupLabel: { marginTop: Spacing.lg, marginBottom: Spacing.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
-  thumb: { width: 44, height: 44, borderRadius: 14 },
   qty: { minWidth: 56, height: 32, paddingHorizontal: 10, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   stepper: { flexDirection: 'row', alignItems: 'center', height: 34, borderRadius: 17 },
   stepBtn: { width: 32, height: 34, alignItems: 'center', justifyContent: 'center' },

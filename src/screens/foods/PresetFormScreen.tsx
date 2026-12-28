@@ -2,11 +2,13 @@ import React, { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { PhotoField } from '@/components/foods/PhotoField';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Screen } from '@/components/ui/Screen';
 import { useAppData } from '@/contexts/AppDataContext';
+import { commitPhoto } from '@/services/photos/foodPhotos';
 import { Spacing } from '@/theme/tokens';
 import type { RootStackParamList } from '@/types/navigation';
 import { MY_PRESET, parsePresetForm } from '@/utils/presets';
@@ -28,6 +30,7 @@ export function PresetFormScreen() {
     carbs: show(editing?.carbs_g),
     fat: show(editing?.fat_g),
   });
+  const [photo, setPhoto] = useState<string | null | undefined>();
   const [saving, setSaving] = useState(false);
   const [tried, setTried] = useState(false);
   const parsed = parsePresetForm(form);
@@ -54,11 +57,15 @@ export function PresetFormScreen() {
     setSaving(true);
     try {
       await savePreset({ ...parsed.values, id: editing?.id });
-      navigation.goBack();
     } catch {
       setSaving(false);
       Alert.alert('Could not save', 'Please try again.');
+      return;
     }
+    await commitPhoto(photo, { name: parsed.values.name, brand: MY_PRESET }, editing).catch(() =>
+      Alert.alert('Saved without the photo', 'Hold the preset to add the photo again.'),
+    );
+    navigation.goBack();
   };
 
   const remove = () => {
@@ -81,6 +88,11 @@ export function PresetFormScreen() {
           Fill this in for one serving. Only you can see it.
         </AppText>
         <View style={styles.form}>
+          <PhotoField
+            food={{ name: editing?.name ?? '', brand: MY_PRESET }}
+            draft={photo}
+            onChange={setPhoto}
+          />
           <Input
             label="Name"
             placeholder={`e.g. Mum's biryani`}

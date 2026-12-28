@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -436,14 +436,17 @@ function SuggestionRow({
       )}
     >
       <View style={[styles.row, { backgroundColor: colors.background }]}>
-        {item.image_url ? (
-          <Image source={{ uri: item.image_url }} style={styles.thumb} />
-        ) : (
-          <FoodTile
-            size={40}
-            food={{ name: item.name, protein_g: item.protein_g ?? 0, carbs_g: item.carbs_g ?? 0, fat_g: item.fat_g ?? 0 }}
-          />
-        )}
+        <FoodTile
+          size={40}
+          food={{
+            name: item.name,
+            brand: item.brand,
+            image_url: item.image_url,
+            protein_g: item.protein_g ?? 0,
+            carbs_g: item.carbs_g ?? 0,
+            fat_g: item.fat_g ?? 0,
+          }}
+        />
         <View style={{ flex: 1, gap: 5 }}>
           <AppText variant="bodyL" numberOfLines={1}>
             {item.name}
@@ -492,7 +495,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, minHeight: 60 },
   check: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   checkOn: { width: 22, height: 22, borderRadius: 11 },
-  thumb: { width: 40, height: 40, borderRadius: 13 },
   amount: { paddingHorizontal: 12, height: 32, borderRadius: 16, justifyContent: 'center' },
   stepper: { flexDirection: 'row', alignItems: 'center', height: 34, borderRadius: 17 },
   stepBtn: { width: 32, height: 34, alignItems: 'center', justifyContent: 'center' },

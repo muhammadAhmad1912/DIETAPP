@@ -19,6 +19,8 @@ export const StorageKeys = {
   GROCERY_LIST: '@diet/grocery_list',
   /** Shared meal library copy; not user data, never synced. */
   PRESET_MEALS: '@diet/preset_meals',
+  /** Which photo file belongs to which food, per account; never synced. */
+  FOOD_PHOTOS: '@diet/food_photos',
   KEEP_SIGNED_IN: '@auth/keep_signed_in',
 } as const;
 

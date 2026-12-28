@@ -4,11 +4,13 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
+import { PhotoField } from '@/components/foods/PhotoField';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon, Icons } from '@/components/ui/Icon';
 import { useInventory } from '@/contexts/InventoryContext';
+import { commitPhoto } from '@/services/photos/foodPhotos';
 import { defaultLowAt } from '@/services/supabase/inventory';
 import { ExpiryField } from '@/components/pantry/ExpiryField';
 import { suggestExpiry } from '@/services/pantry/expiry';
@@ -40,6 +42,7 @@ export function AddInventoryItemScreen() {
   const [carbs, setCarbs] = useState('');
   const [fat, setFat] = useState('');
   const [serving, setServing] = useState('100');
+  const [photo, setPhoto] = useState<string | null | undefined>();
   const [loading, setLoading] = useState(false);
   // Fresh food gets its usual shelf life filled in until you pick a date.
   useEffect(() => {
@@ -70,6 +73,9 @@ export function AddInventoryItemScreen() {
         expiry_date: expiry,
         source: barcode.trim() ? 'barcode_manual' : 'manual',
       });
+      await commitPhoto(photo, { name: name.trim(), brand: brand.trim() || null }).catch(() =>
+        Alert.alert('Saved without the photo', 'Open the food to add the photo again.'),
+      );
       if (navigation.canGoBack()) navigation.goBack();
       else navigation.navigate('MainTabs');
     } catch (e) {
@@ -88,6 +94,7 @@ export function AddInventoryItemScreen() {
 
       <Card tint={colors.cardCalories} style={styles.section}>
         <AppText variant="titleM">Details</AppText>
+        <PhotoField food={{ name: '' }} draft={photo} onChange={setPhoto} />
         <Input label="Name" placeholder="e.g. Greek yogurt" value={name} onChangeText={setName} />
         <Input label="Brand" placeholder="Optional" value={brand} onChangeText={setBrand} />
         <View style={styles.row}>

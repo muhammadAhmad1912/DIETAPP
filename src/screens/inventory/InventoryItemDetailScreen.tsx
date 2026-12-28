@@ -3,11 +3,13 @@ import { Alert, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
+import { PhotoField } from '@/components/foods/PhotoField';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { useInventory } from '@/contexts/InventoryContext';
 import { ExpiryField } from '@/components/pantry/ExpiryField';
+import { commitPhoto } from '@/services/photos/foodPhotos';
 import { defaultLowAt } from '@/services/supabase/inventory';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Spacing } from '@/theme/tokens';
@@ -40,6 +42,7 @@ export function InventoryItemDetailScreen() {
   const [carbs, setCarbs] = useState('');
   const [fat, setFat] = useState('');
   const [serving, setServing] = useState('100');
+  const [photo, setPhoto] = useState<string | null | undefined>();
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -91,6 +94,9 @@ export function InventoryItemDetailScreen() {
         low_at: lowAt.trim() !== '' && Number(lowAt) >= 0 ? Number(lowAt) : null,
         expiry_date: expiry,
       });
+      await commitPhoto(photo, { name: name.trim(), brand: brand.trim() || null }, item).catch(() =>
+        Alert.alert('Saved without the photo', 'Open the food to add the photo again.'),
+      );
       navigation.goBack();
     } catch (e) {
       Alert.alert('Error', e instanceof Error ? e.message : 'Update failed');
@@ -108,6 +114,7 @@ export function InventoryItemDetailScreen() {
 
       <Card tint={colors.cardCalories} style={styles.section}>
         <AppText variant="titleM">Details</AppText>
+        <PhotoField food={item} draft={photo} onChange={setPhoto} fallbackUrl={item.image_url} />
         <Input label="Name" value={name} onChangeText={setName} />
         <Input label="Brand" value={brand} onChangeText={setBrand} />
         <View style={styles.row}>

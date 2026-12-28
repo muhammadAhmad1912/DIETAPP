@@ -1,6 +1,7 @@
 import React from 'react';
 import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
+import { useFoodPhoto } from '@/services/photos/foodPhotos';
 import { useTheme } from '@/contexts/ThemeContext';
 import type { ThemeColors } from '@/theme/tokens';
 import type { Food } from '@/types/models';
@@ -21,7 +22,10 @@ export function macroColor(colors: ThemeColors, food: Pick<Food, 'protein_g' | '
 }
 
 interface FoodTileProps {
-  food: Pick<Food, 'name' | 'protein_g' | 'carbs_g' | 'fat_g'> & { image_url?: string | null };
+  food: Pick<Food, 'name' | 'protein_g' | 'carbs_g' | 'fat_g'> & {
+    brand?: string | null;
+    image_url?: string | null;
+  };
   size?: number;
   radius?: number;
   style?: StyleProp<ViewStyle>;
@@ -29,14 +33,15 @@ interface FoodTileProps {
 
 /**
  * Typographic food mark: the food's initial on a soft tint of its dominant
- * macro colour. Stands in for photography until foods carry images.
+ * macro colour. The user's own photo wins, then the product photo.
  */
 export function FoodTile({ food, size = 44, radius, style }: FoodTileProps) {
   const { colors } = useTheme();
   const tint = macroColor(colors, food);
   const initial = food.name.trim().charAt(0).toUpperCase() || '·';
   const r = radius ?? Math.round(size * 0.32);
-  if (food.image_url) {
+  const photo = useFoodPhoto(food) ?? food.image_url;
+  if (photo) {
     return (
       <View
         style={[
@@ -45,7 +50,7 @@ export function FoodTile({ food, size = 44, radius, style }: FoodTileProps) {
           style,
         ]}
       >
-        <Image source={{ uri: food.image_url }} style={{ width: size, height: size }} resizeMode="cover" />
+        <Image source={{ uri: photo }} style={{ width: size, height: size }} resizeMode="cover" />
       </View>
     );
   }

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { useAuth } from '@/contexts/AuthContext';
+import { setPhotoOwner } from '@/services/photos/foodPhotos';
 import {
   getSyncStatus,
   refreshPendingCount,
@@ -29,6 +30,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setSyncUser(uid);
+    setPhotoOwner(uid);
     if (uid) requestSync(0);
   }, [uid]);
 

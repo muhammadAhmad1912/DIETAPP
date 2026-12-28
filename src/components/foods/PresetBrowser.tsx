@@ -119,7 +119,7 @@ export function PresetBrowser({
         ) : null}
         {list.length ? (
           <AppText variant="labelS" faint style={{ marginTop: Spacing.md }}>
-            ~ means an estimate. Real portions and recipes vary.
+            Hold a meal to add your own photo. ~ means an estimate; real portions vary.
           </AppText>
         ) : null}
         {fits.length ? (
