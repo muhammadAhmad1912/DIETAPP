@@ -22,6 +22,8 @@ interface MealDraftContextValue {
   /** Replace draft with these entries (used when loading a planned meal). */
   loadEntries: (entries: Array<{ food: Food; grams: number }>) => void;
   setItemGrams: (key: string, grams: number) => void;
+  /** Swap a row's food (e.g. once it is saved as a preset); its grams stay. */
+  replaceFood: (key: string, food: Food) => void;
   adjustServings: (key: string, delta: number) => void;
   adjustServingsByFoodId: (foodId: string, delta: number) => void;
   getServingsForFood: (foodId: string) => number;
@@ -88,6 +90,10 @@ export function MealDraftProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
+  const replaceFood = useCallback((key: string, food: Food) => {
+    setItems((prev) => prev.map((item) => (item.key === key ? { ...item, food } : item)));
+  }, []);
+
   const adjustServings = useCallback((key: string, delta: number) => {
     setItems((prev) =>
       prev
@@ -152,6 +158,7 @@ export function MealDraftProvider({ children }: { children: React.ReactNode }) {
       addFood,
       loadEntries,
       setItemGrams,
+      replaceFood,
       adjustServings,
       adjustServingsByFoodId,
       getServingsForFood,
@@ -164,6 +171,7 @@ export function MealDraftProvider({ children }: { children: React.ReactNode }) {
       addFood,
       loadEntries,
       setItemGrams,
+      replaceFood,
       adjustServings,
       adjustServingsByFoodId,
       getServingsForFood,

@@ -27,7 +27,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { ChevronDown, Minus, Plus, ScanBarcode, Search, Sparkles, X } from 'lucide-react-native';
+import { Check, ChevronDown, Minus, Plus, ScanBarcode, Search, Sparkles, X } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Hairline } from '@/components/ui/Hairline';
@@ -104,6 +104,7 @@ export function AddMealScreen() {
     searchFoods,
     getSuggestedFoods,
     toggleFavoriteFood,
+    savePreset,
     today,
     goals,
   } = useAppData();
@@ -115,6 +116,7 @@ export function AddMealScreen() {
     adjustServings,
     adjustServingsByFoodId,
     setItemGrams,
+    replaceFood,
     getServingsForFood,
     removeItem,
     clear,
@@ -140,6 +142,8 @@ export function AddMealScreen() {
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<{ text: string; message: string } | null>(null);
   const [aiLeft, setAiLeft] = useState<number | null>(null);
+  /** Basket rows whose AI estimate was just kept as a preset. */
+  const [presetRows, setPresetRows] = useState<string[]>([]);
 
   React.useEffect(() => {
     if (route.params?.mealType) {
@@ -388,6 +392,28 @@ export function AddMealScreen() {
       });
     } finally {
       setAiBusy(false);
+    }
+  };
+
+  /** Keeps an AI estimate as your own preset, so next time it needs no AI. */
+  const keepAsPreset = async (key: string, food: Food) => {
+    if (presetRows.includes(key)) return;
+    setPresetRows((rows) => [...rows, key]);
+    try {
+      const saved = await savePreset({
+        ...(isAiId(food.id) ? {} : { id: food.id }),
+        name: food.brand ? `${food.brand} ${food.name}` : food.name,
+        serving_size_g: food.serving_size_g,
+        calories: food.calories,
+        protein_g: food.protein_g,
+        carbs_g: food.carbs_g,
+        fat_g: food.fat_g,
+      });
+      replaceFood(key, saved);
+      void Haptics.selectionAsync();
+    } catch {
+      setPresetRows((rows) => rows.filter((k) => k !== key));
+      Alert.alert('Could not save', 'Please try again.');
     }
   };
 
@@ -798,9 +824,38 @@ export function AddMealScreen() {
                           onChange={(g) => setItemGrams(row.key, g)}
                         />
                         <AppText variant="labelS" faint tabular numberOfLines={1} style={{ flexShrink: 1 }}>
-                          · {Math.round(n.calories)} kcal{isAiFood(row.food) ? ' · AI estimate' : ''}
+                          · {Math.round(n.calories)} kcal
                         </AppText>
                       </View>
+                      {presetRows.includes(row.key) ? (
+                        <Animated.View entering={FadeIn.duration(180)} style={styles.aiLine}>
+                          <Check size={13} color={colors.success} strokeWidth={2.8} />
+                          <AppText variant="labelS" muted>
+                            Saved to presets
+                          </AppText>
+                        </Animated.View>
+                      ) : isAiFood(row.food) ? (
+                        <View style={styles.aiLine}>
+                          <AppText variant="labelS" muted>
+                            AI estimate
+                          </AppText>
+                          <Pressable
+                            onPress={() => void keepAsPreset(row.key, row.food)}
+                            hitSlop={{ top: 8, bottom: 10, left: 8, right: 10 }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Save ${row.food.name} as a preset`}
+                            style={({ pressed }) => [
+                              styles.presetPill,
+                              { borderColor: colors.border, opacity: pressed ? 0.5 : 1 },
+                            ]}
+                          >
+                            <Plus size={11} color={colors.primary} strokeWidth={2.8} />
+                            <AppText variant="labelS" color={colors.primary}>
+                              Preset?
+                            </AppText>
+                          </Pressable>
+                        </View>
+                      ) : null}
                     </View>
                     <View style={[styles.trayStepper, { backgroundColor: colors.surfaceMuted }]}>
                       <Pressable
@@ -1164,6 +1219,17 @@ const styles = StyleSheet.create({
     borderRadius: 17,
   },
   gramsLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  aiLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
+  presetPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 22,
+    paddingLeft: 6,
+    paddingRight: 8,
+    borderRadius: 11,
+    borderWidth: 1,
+  },
   gramsBox: {
     flexDirection: 'row',
     alignItems: 'center',

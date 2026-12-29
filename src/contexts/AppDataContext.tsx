@@ -47,7 +47,7 @@ interface AppDataContextValue {
   recentFoods: Food[];
   /** Presets the user added, A–Z. */
   myPresets: Food[];
-  savePreset: (input: PresetInput & { id?: string }) => Promise<void>;
+  savePreset: (input: PresetInput & { id?: string }) => Promise<Food>;
   deleteFood: (foodId: string) => Promise<void>;
   savedMeals: SavedMeal[];
   saveSavedMeal: typeof storeSavedMeal;
@@ -306,7 +306,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const savePreset = useCallback(
     async (input: PresetInput & { id?: string }) => {
       const { id, ...values } = input;
-      await localRepo.upsertFood({
+      const saved = await localRepo.upsertFood({
         ...(id ? { id } : {}),
         ...values,
         brand: MY_PRESET,
@@ -315,6 +315,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         source: 'custom',
       });
       await refresh();
+      return saved;
     },
     [refresh],
   );
