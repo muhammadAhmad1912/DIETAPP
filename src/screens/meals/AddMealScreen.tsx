@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -27,7 +27,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { Check, ChevronDown, Minus, Plus, ScanBarcode, Search, Sparkles, X } from 'lucide-react-native';
+import { Check, ChevronDown, Mic, Minus, Plus, ScanBarcode, Search, Sparkles, X } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Hairline } from '@/components/ui/Hairline';
@@ -133,6 +133,10 @@ export function AddMealScreen() {
   const { rows: presets } = usePresets();
   const [query, setQuery] = useState('');
   const [searchActive, setSearchActive] = useState(false);
+  const searchBox = useRef<React.ComponentRef<typeof TextInput>>(null);
+  /** Always the newest text: dictation adds its last words as the keyboard closes. */
+  const latestQuery = useRef('');
+  const [voiceHint, setVoiceHint] = useState(false);
   const [searchResults, setSearchResults] = useState<Food[]>([]);
   const [suggestions, setSuggestions] = useState<FoodSuggestion[]>([]);
   const [saving, setSaving] = useState(false);
@@ -365,13 +369,27 @@ export function AddMealScreen() {
     await logFoods(items);
   };
 
-  /** The typed sentence becomes foods in the basket, open so they can be checked. */
+  const changeQuery = (text: string) => {
+    latestQuery.current = text;
+    setQuery(text);
+    if (text) setVoiceHint(false);
+  };
+
+  /** Apps can't switch dictation on, so open the keyboard and point at its mic. */
+  const startVoice = () => {
+    void Haptics.selectionAsync();
+    setVoiceHint(true);
+    searchBox.current?.focus();
+  };
+
+  /** The typed or spoken sentence becomes foods in the basket, open so they can be checked. */
   const addWithAi = async () => {
-    const text = query.trim();
-    if (!text || aiBusy) return;
-    Keyboard.dismiss();
+    if (!query.trim() || aiBusy) return;
     setAiError(null);
     setAiBusy(true);
+    Keyboard.dismiss();
+    await new Promise((done) => setTimeout(done, 350));
+    const text = latestQuery.current.trim() || query.trim();
     try {
       const { items: found, left } = await aiService.readMealText(text);
       setAiLeft(left);
@@ -382,7 +400,7 @@ export function AddMealScreen() {
       });
       entries.forEach(({ food, grams }) => addFood(food, grams));
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setQuery('');
+      changeQuery('');
       setTrayOpen(true);
     } catch (e) {
       if (e instanceof AiError && e.left != null) setAiLeft(e.left);
@@ -420,7 +438,7 @@ export function AddMealScreen() {
   const addSaved = async (meal: SavedMeal) => {
     const entries = savedMealEntries(meal, await localRepo.getFoods());
     entries.forEach(({ food, grams }) => addFood(food, grams));
-    setQuery('');
+    changeQuery('');
   };
   const logSaved = async (meal: SavedMeal) =>
     logFoods(savedMealEntries(meal, await localRepo.getFoods()));
@@ -471,7 +489,7 @@ export function AddMealScreen() {
       quantity={getServingsForFood(food.id)}
       onAdd={() => {
         addFood(food, opts.grams);
-        if (opts.clearQuery) setQuery('');
+        if (opts.clearQuery) changeQuery('');
       }}
       onAdjust={(delta) => adjustServingsByFoodId(food.id, delta * stepForFood(food))}
       onToggleFavorite={() => void toggleFavoriteFood(food)}
@@ -581,25 +599,37 @@ export function AddMealScreen() {
           <View style={[styles.field, { backgroundColor: colors.surface }]}>
             <Search size={19} color={colors.textTertiary} strokeWidth={2} />
             <TextInput
+              ref={searchBox}
               value={query}
-              onChangeText={setQuery}
+              onChangeText={changeQuery}
               onFocus={() => setSearchActive(true)}
               onBlur={() => {
                 if (!query.trim()) setSearchActive(false);
+                setVoiceHint(false);
               }}
-              placeholder="Search, or type your whole meal"
+              placeholder="Search, or say your meal"
+              multiline
+              submitBehavior="blurAndSubmit"
               maxLength={AI_TEXT_MAX}
-              editable={!aiBusy}
               placeholderTextColor={colors.textTertiary}
               returnKeyType="search"
               accessibilityLabel="Search foods"
               style={[styles.input, { color: colors.text }]}
             />
             {query ? (
-              <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Clear search">
+              <Pressable onPress={() => changeQuery('')} hitSlop={10} accessibilityLabel="Clear search">
                 <X size={17} color={colors.textTertiary} />
               </Pressable>
-            ) : null}
+            ) : (
+              <Pressable
+                onPress={startVoice}
+                hitSlop={{ top: 14, bottom: 14, left: 10, right: 14 }}
+                accessibilityRole="button"
+                accessibilityLabel="Say your meal"
+              >
+                <Mic size={20} color={colors.text} strokeWidth={2} />
+              </Pressable>
+            )}
           </View>
           <IconButton
             icon={ScanBarcode}
@@ -609,6 +639,19 @@ export function AddMealScreen() {
             onPress={() => navigation.navigate('BarcodeScanner', { mode: 'meal' })}
           />
         </View>
+
+        {voiceHint && !q ? (
+          <Animated.View
+            entering={FadeIn.duration(180)}
+            style={[styles.voiceHint, { backgroundColor: colors.primaryMuted }]}
+            accessibilityLiveRegion="polite"
+          >
+            <Mic size={18} color={colors.primary} strokeWidth={2.2} />
+            <AppText variant="labelM" style={{ flex: 1 }}>
+              Tap the mic on your keyboard, then say what you ate: “two eggs, a paratha and chai”.
+            </AppText>
+          </Animated.View>
+        ) : null}
 
         {q ? null : (
           <View style={[styles.pad, { marginTop: Spacing.md }]}>
@@ -1148,18 +1191,32 @@ const styles = StyleSheet.create({
   },
   field: {
     flex: 1,
-    height: 52,
+    minHeight: 52,
     borderRadius: 26,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 18,
+    paddingVertical: 10,
   },
+  // Grows to four lines, so a spoken sentence can be read before adding it.
   input: {
     flex: 1,
     fontFamily: Fonts.regular,
     fontSize: 15,
-    paddingVertical: 0,
+    maxHeight: 84,
+    paddingTop: 0,
+    paddingBottom: 0,
+  },
+  voiceHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: Gutter,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
   },
   section: { marginTop: Spacing.xl },
   railHead: {

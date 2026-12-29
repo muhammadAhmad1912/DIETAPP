@@ -122,5 +122,7 @@ export function matchAiItems(
 export function looksLikeMeal(text: string): boolean {
   const t = text.trim();
   if (t.length < 3) return false;
+  // Spoken meals come out as words: "two eggs", "half a plate of rice".
+  if (/\b(one|two|three|four|five|six|seven|eight|nine|ten|half|ek|teen|aadha)\b/i.test(t)) return true;
   return /[,+&]|\band\b|\bwith\b|\baur\b/i.test(t) || /\d/.test(t) || t.split(/\s+/).length >= 4;
 }
