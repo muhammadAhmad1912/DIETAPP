@@ -17,6 +17,23 @@ function adminKey(): string {
   return JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default ?? '';
 }
 
+/** The secret, even if its name was typed a little differently ("Gemini key"). */
+function geminiKey(): string | null {
+  const env = Deno.env.toObject();
+  const exact = env.GEMINI_API_KEY?.trim();
+  if (exact) return exact;
+  const name = Object.keys(env).find((n) => /gemini/i.test(n) && env[n].trim());
+  return name ? env[name].trim() : null;
+}
+
+// Names only, never values. A name that could itself be a pasted key is hidden.
+if (!geminiKey()) {
+  const names = Object.keys(Deno.env.toObject())
+    .filter((n) => !/^(SUPABASE_|SB_|DENO_)/.test(n))
+    .map((n) => (/^[A-Za-z_ ]{1,28}$/.test(n) ? n : `[hidden, ${n.length} letters]`));
+  console.log('No Gemini key. Other names:', names.join(', ') || 'none');
+}
+
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, adminKey(), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
@@ -36,7 +53,7 @@ Deno.serve(async (req) => {
   const text = cleanText(body?.text);
   if (!text) return fail(400, 'bad_request');
 
-  const key = Deno.env.get('GEMINI_API_KEY')?.trim();
+  const key = geminiKey();
   if (!key) return fail(503, 'not_ready');
 
   const { data: take, error } = await admin.rpc('ai_take', { p_user: user.id, p_kind: 'text' });
