@@ -48,7 +48,7 @@ export function WeeklyRecapCard({ recap, tips }: Pick<Coaching, 'recap' | 'tips'
       </View>
       <View style={styles.tipHead}>
         <AppText variant="labelM" color={colors.primary} style={{ flex: 1 }}>
-          Tip for you
+          {`Tip ${(skipped % tips.length) + 1} of ${tips.length}`}
         </AppText>
         {tips.length > 1 ? (
           <PressableScale

@@ -219,18 +219,33 @@ function leastProteinMeal(days: CoachDay[]): MealType | null {
   return avg.length >= 2 ? avg[0]!.m : null;
 }
 
-/**
- * Tips that apply to the last two weeks, most useful first. `pantry` foods
- * are suggested before `usual` ones, since they're ready to grab.
- */
-export function coachTips(input: {
+/** True for everyone, shown after the personal ones so there is always a next tip. */
+const LOGGING_TIPS = [
+  'Oil, ghee, sauces and drinks are easy to forget. Adding them brings your calories much closer to the real number.',
+  'Log a meal right after you eat it. The amounts are easiest to remember then.',
+  'Weigh yourself at the same time of day, like just after waking up. It makes your weight line easier to trust.',
+  'In Log food you can type a whole meal, like “two eggs and a paratha”, and add it all with AI.',
+];
+
+type TipInput = {
   days: CoachDay[];
   goals: Goals | null;
   waterGoalMl: number;
   pantry: Food[];
   usual: Food[];
   today: string;
-}): string[] {
+};
+
+/** Tips from the user's own logs first, then the ones that suit everyone. */
+export function coachTips(input: TipInput): string[] {
+  return [...personalTips(input), ...LOGGING_TIPS];
+}
+
+/**
+ * Tips that apply to the last two weeks, most useful first. `pantry` foods
+ * are suggested before `usual` ones, since they're ready to grab.
+ */
+function personalTips(input: TipInput): string[] {
   const { goals, waterGoalMl, pantry, usual, today } = input;
   const days = finishedDays(input.days, key(addDays(parseISO(today), -14)), today);
   if (days.length < MIN_DAYS || !goals) {

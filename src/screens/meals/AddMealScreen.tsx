@@ -27,7 +27,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { Camera, Check, ChevronDown, Mic, Minus, Plus, ScanBarcode, Search, Sparkles, X } from 'lucide-react-native';
+import { Camera, Check, ChevronDown, Minus, Plus, ScanBarcode, Search, Sparkles, X } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Hairline } from '@/components/ui/Hairline';
@@ -87,6 +87,8 @@ const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
 /** The suggestion rail is topped up with library ideas to this many cards. */
 const RAIL_SIZE = 8;
 const SAVED_SHOWN = 3;
+const PLATE_H = 260;
+const PLATE_H_WRITING = 140;
 
 /** "Log food": meal pills, search + scan, suggestions that fit, quick picks, sticky tray. */
 export function AddMealScreen() {
@@ -133,10 +135,8 @@ export function AddMealScreen() {
   const { rows: presets } = usePresets();
   const [query, setQuery] = useState('');
   const [searchActive, setSearchActive] = useState(false);
-  const searchBox = useRef<React.ComponentRef<typeof TextInput>>(null);
   /** Always the newest text: dictation adds its last words as the keyboard closes. */
   const latestQuery = useRef('');
-  const [voiceHint, setVoiceHint] = useState(false);
   const [searchResults, setSearchResults] = useState<Food[]>([]);
   const [suggestions, setSuggestions] = useState<FoodSuggestion[]>([]);
   const [saving, setSaving] = useState(false);
@@ -147,8 +147,11 @@ export function AddMealScreen() {
   const [aiError, setAiError] = useState<{ text: string; message: string } | null>(null);
   const [aiLeft, setAiLeft] = useState<number | null>(null);
   const [photoLeft, setPhotoLeft] = useState<number | null>(null);
-  /** Photo of the plate waiting to be read; the search box holds its note. */
+  /** Photo of the plate waiting to be read, with an optional note written under it. */
   const [plate, setPlate] = useState<PlatePhoto | null>(null);
+  const [note, setNote] = useState('');
+  const latestNote = useRef('');
+  const [noteFocused, setNoteFocused] = useState(false);
   /** Basket rows whose AI estimate was just kept as a preset. */
   const [presetRows, setPresetRows] = useState<string[]>([]);
 
@@ -375,14 +378,11 @@ export function AddMealScreen() {
   const changeQuery = (text: string) => {
     latestQuery.current = text;
     setQuery(text);
-    if (text) setVoiceHint(false);
   };
 
-  /** Apps can't switch dictation on, so open the keyboard and point at its mic. */
-  const startVoice = () => {
-    void Haptics.selectionAsync();
-    setVoiceHint(true);
-    searchBox.current?.focus();
+  const changeNote = (text: string) => {
+    latestNote.current = text;
+    setNote(text);
   };
 
   const openCamera = () => {
@@ -398,7 +398,8 @@ export function AddMealScreen() {
     if (plate) discardPlatePhoto(plate);
     setPlate(null);
     setAiError(null);
-    changeQuery('');
+    setNoteFocused(false);
+    changeNote('');
   };
 
   // Closing the screen with a photo still waiting must not leave the file behind.
@@ -420,7 +421,7 @@ export function AddMealScreen() {
     setAiBusy(true);
     Keyboard.dismiss();
     await new Promise((done) => setTimeout(done, 350));
-    const text = latestQuery.current.trim() || query.trim();
+    const text = (plate ? latestNote.current : latestQuery.current).trim();
     try {
       const { items: found, left } = plate
         ? await aiService.readMealPhoto(plate.base64, text)
@@ -436,6 +437,7 @@ export function AddMealScreen() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       if (plate) discardPlatePhoto(plate);
       setPlate(null);
+      changeNote('');
       changeQuery('');
       setTrayOpen(true);
     } catch (e) {
@@ -505,6 +507,13 @@ export function AddMealScreen() {
     ],
   }));
 
+  // The photo shrinks while you write, so the note stays above the keyboard.
+  const plateHeight = useSharedValue(PLATE_H);
+  useEffect(() => {
+    plateHeight.value = withTiming(noteFocused ? PLATE_H_WRITING : PLATE_H, { duration: 220 });
+  }, [noteFocused, plateHeight]);
+  const plateSize = useAnimatedStyle(() => ({ height: plateHeight.value }));
+
   // Tray gives a small spring "bump" whenever the meal changes.
   const bump = useSharedValue(1);
   const trayCount = items.reduce((n, r) => n + r.grams, 0);
@@ -545,8 +554,7 @@ export function AddMealScreen() {
     );
   };
 
-  // With a photo waiting, the box is its note, not a search.
-  const q = plate ? '' : query.trim();
+  const q = query.trim();
   const otherResults = searchResults.filter(
     (f) => !matchedSuggestions.some((s) => s.food.id === f.id),
   );
@@ -633,83 +641,55 @@ export function AddMealScreen() {
           })}
         </ScrollView>
 
-        <View style={[styles.pad, styles.searchRow]}>
-          <View style={[styles.field, { backgroundColor: colors.surface }]}>
-            <Search size={19} color={colors.textTertiary} strokeWidth={2} />
-            <TextInput
-              ref={searchBox}
-              value={query}
-              onChangeText={changeQuery}
-              onFocus={() => setSearchActive(true)}
-              onBlur={() => {
-                if (!query.trim()) setSearchActive(false);
-                setVoiceHint(false);
-              }}
-              placeholder={plate ? 'Add a note (optional)' : 'Search or say it'}
-              multiline
-              submitBehavior="blurAndSubmit"
-              maxLength={AI_TEXT_MAX}
-              placeholderTextColor={colors.textTertiary}
-              returnKeyType="search"
-              accessibilityLabel={plate ? 'Note about the photo' : 'Search foods'}
-              style={[styles.input, { color: colors.text }]}
-            />
-            {query ? (
-              <Pressable onPress={() => changeQuery('')} hitSlop={10} accessibilityLabel="Clear search">
-                <X size={17} color={colors.textTertiary} />
-              </Pressable>
-            ) : (
-              <>
-                <Pressable
-                  onPress={startVoice}
-                  hitSlop={{ top: 14, bottom: 14, left: 10, right: 7 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={plate ? 'Say a note' : 'Say your meal'}
-                >
-                  <Mic size={20} color={colors.text} strokeWidth={2} />
+        {plate ? null : (
+          <View style={[styles.pad, styles.searchRow]}>
+            <View style={[styles.field, { backgroundColor: colors.surface }]}>
+              <Search size={19} color={colors.textTertiary} strokeWidth={2} />
+              <TextInput
+                value={query}
+                onChangeText={changeQuery}
+                onFocus={() => setSearchActive(true)}
+                onBlur={() => {
+                  if (!query.trim()) setSearchActive(false);
+                }}
+                placeholder="Search or describe a meal"
+                multiline
+                submitBehavior="blurAndSubmit"
+                maxLength={AI_TEXT_MAX}
+                placeholderTextColor={colors.textTertiary}
+                returnKeyType="search"
+                accessibilityLabel="Search foods"
+                style={[styles.input, { color: colors.text }]}
+              />
+              {query ? (
+                <Pressable onPress={() => changeQuery('')} hitSlop={10} accessibilityLabel="Clear search">
+                  <X size={17} color={colors.textTertiary} />
                 </Pressable>
-                {plate ? null : (
-                  <Pressable
-                    onPress={openCamera}
-                    hitSlop={{ top: 14, bottom: 14, left: 7, right: 14 }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Photo of your food"
-                    style={{ marginLeft: 4 }}
-                  >
-                    <Camera size={21} color={colors.text} strokeWidth={2} />
-                  </Pressable>
-                )}
-              </>
-            )}
+              ) : (
+                <Pressable
+                  onPress={openCamera}
+                  hitSlop={14}
+                  accessibilityRole="button"
+                  accessibilityLabel="Photo of your food"
+                >
+                  <Camera size={21} color={colors.text} strokeWidth={2} />
+                </Pressable>
+              )}
+            </View>
+            <IconButton
+              icon={ScanBarcode}
+              tone="ink"
+              size={52}
+              accessibilityLabel="Scan barcode"
+              onPress={() => navigation.navigate('BarcodeScanner', { mode: 'meal' })}
+            />
           </View>
-          <IconButton
-            icon={ScanBarcode}
-            tone="ink"
-            size={52}
-            accessibilityLabel="Scan barcode"
-            onPress={() => navigation.navigate('BarcodeScanner', { mode: 'meal' })}
-          />
-        </View>
-
-        {voiceHint && !q ? (
-          <Animated.View
-            entering={FadeIn.duration(180)}
-            style={[styles.voiceHint, { backgroundColor: colors.primaryMuted }]}
-            accessibilityLiveRegion="polite"
-          >
-            <Mic size={18} color={colors.primary} strokeWidth={2.2} />
-            <AppText variant="labelM" style={{ flex: 1 }}>
-              {plate
-                ? 'Tap the mic on your keyboard, then say what the photo can’t show: “cooked in ghee”.'
-                : 'Tap the mic on your keyboard, then say what you ate: “two eggs, a paratha and chai”.'}
-            </AppText>
-          </Animated.View>
-        ) : null}
+        )}
 
         {plate ? (
           <Animated.View entering={FadeIn.duration(200)} style={[styles.pad, styles.plate]}>
             <View>
-              <Image source={{ uri: plate.uri }} style={styles.plateImage} resizeMode="cover" />
+              <Animated.Image source={{ uri: plate.uri }} style={[styles.plateImage, plateSize]} resizeMode="cover" />
               {aiBusy ? null : (
                 <Pressable
                   onPress={dropPlate}
@@ -722,6 +702,27 @@ export function AddMealScreen() {
                 </Pressable>
               )}
             </View>
+            <TextInput
+              value={note}
+              onChangeText={changeNote}
+              onFocus={() => setNoteFocused(true)}
+              onBlur={() => setNoteFocused(false)}
+              placeholder="Add a note: cooked in ghee, ate half…"
+              placeholderTextColor={colors.textTertiary}
+              multiline
+              submitBehavior="blurAndSubmit"
+              returnKeyType="done"
+              maxLength={AI_TEXT_MAX}
+              accessibilityLabel="Note about the photo, optional"
+              style={[
+                styles.note,
+                {
+                  backgroundColor: colors.surface,
+                  color: colors.text,
+                  borderColor: noteFocused ? colors.primary : colors.border,
+                },
+              ]}
+            />
             {aiCard}
             <AppText variant="labelS" muted style={{ textAlign: 'center' }}>
               A note helps most with what a photo can’t show: oil, ghee, sugar, or how much you left.
@@ -1285,7 +1286,7 @@ const styles = StyleSheet.create({
     paddingBottom: 0,
   },
   plate: { marginTop: Spacing.md, gap: 12 },
-  plateImage: { width: '100%', height: 260, borderRadius: 26 },
+  plateImage: { width: '100%', borderRadius: 26 },
   plateClose: {
     position: 'absolute',
     top: 12,
@@ -1296,15 +1297,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  voiceHint: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginHorizontal: Gutter,
-    marginTop: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 16,
+  note: {
+    fontFamily: Fonts.regular,
+    fontSize: 15,
+    minHeight: 50,
+    maxHeight: 112,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 14,
+    borderRadius: 18,
+    borderWidth: 1,
   },
   section: { marginTop: Spacing.xl },
   railHead: {
