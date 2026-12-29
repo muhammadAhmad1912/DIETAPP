@@ -260,7 +260,7 @@ export function SettingsScreen() {
             : 'missing .env keys'}
         </AppText>
         <AppText muted>
-          AI: turns a typed meal into foods (Google Gemini)
+          AI: turns a typed meal or a photo into foods (Google Gemini)
         </AppText>
       </Card>
     </Screen>
