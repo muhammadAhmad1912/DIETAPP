@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Image,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -35,6 +36,7 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
 import { PlannedMealPrompt, type PlannedMealChoice } from '@/components/ui/PlannedMealPrompt';
+import { AiAddCard } from '@/components/foods/AiAddCard';
 import { SavedMealRow } from '@/components/foods/SavedMealRow';
 import { FoodListItem } from '@/components/foods/FoodListItem';
 import { editFoodPhoto } from '@/components/foods/photoMenu';
@@ -45,6 +47,7 @@ import { useInventory } from '@/contexts/InventoryContext';
 import { useMealDraft } from '@/contexts/MealDraftContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { MEAL_TYPES } from '@/constants/config';
+import { AI_TEXT_MAX, AiError, aiService } from '@/services/ai';
 import { useFoodPhoto } from '@/services/photos/foodPhotos';
 import { localRepo } from '@/services/local/repository';
 import { getDayPlan } from '@/services/mealPlan/mealPlan';
@@ -52,6 +55,7 @@ import { usePresets } from '@/services/presets/presets';
 import { Fonts, Gutter, Spacing } from '@/theme/tokens';
 import type { Food, FoodSuggestion, MealType, PlannedFoodItem, SavedMeal } from '@/types/models';
 import type { RootStackParamList } from '@/types/navigation';
+import { isAiFood, isAiId, looksLikeMeal, matchAiItems } from '@/utils/aiMeal';
 import { filterSuggestions, suggestionDetail } from '@/utils/foodSuggestions';
 import {
   inventoryToFood,
@@ -133,6 +137,9 @@ export function AddMealScreen() {
   const [trayOpen, setTrayOpen] = useState(false);
   const [plannedItems, setPlannedItems] = useState<PlannedFoodItem[]>([]);
   const [planPromptOpen, setPlanPromptOpen] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<{ text: string; message: string } | null>(null);
+  const [aiLeft, setAiLeft] = useState<number | null>(null);
 
   React.useEffect(() => {
     if (route.params?.mealType) {
@@ -315,7 +322,7 @@ export function AddMealScreen() {
       // Library meals become your own foods once logged.
       const ids = new Map<string, string>();
       for (const { food } of entries) {
-        if (isPresetId(food.id)) ids.set(food.id, (await localRepo.savePresetFood(food)).id);
+        if (isPresetId(food.id) || isAiId(food.id)) ids.set(food.id, (await localRepo.savePresetFood(food)).id);
       }
       const saved = await addMeal({
         name: mealLabel,
@@ -352,6 +359,36 @@ export function AddMealScreen() {
       return;
     }
     await logFoods(items);
+  };
+
+  /** The typed sentence becomes foods in the basket, open so they can be checked. */
+  const addWithAi = async () => {
+    const text = query.trim();
+    if (!text || aiBusy) return;
+    Keyboard.dismiss();
+    setAiError(null);
+    setAiBusy(true);
+    try {
+      const { items: found, left } = await aiService.readMealText(text);
+      setAiLeft(left);
+      const entries = matchAiItems(found, {
+        mine: await localRepo.getFoods(),
+        pantry: inventoryItems.map(inventoryToFood),
+        presets,
+      });
+      entries.forEach(({ food, grams }) => addFood(food, grams));
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setQuery('');
+      setTrayOpen(true);
+    } catch (e) {
+      if (e instanceof AiError && e.left != null) setAiLeft(e.left);
+      setAiError({
+        text,
+        message: e instanceof AiError ? e.message : 'Something went wrong. Try again.',
+      });
+    } finally {
+      setAiBusy(false);
+    }
   };
 
   const addSaved = async (meal: SavedMeal) => {
@@ -456,6 +493,19 @@ export function AddMealScreen() {
     return ![...matchedSuggestions.map((s) => s.food), ...foodResults].some((f) => sameDish(f, food));
   });
 
+  const noResults =
+    otherResults.length + matchedSuggestions.length + presetResults.length + savedResults.length === 0;
+  // First for a whole meal or when nothing matches; below the results for one food.
+  const aiOnTop = aiBusy || aiError?.text === q || noResults || looksLikeMeal(q);
+  const aiCard = (
+    <AiAddCard
+      busy={aiBusy}
+      error={aiError?.text === q ? aiError.message : null}
+      left={aiLeft}
+      onPress={() => void addWithAi()}
+    />
+  );
+
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: colors.background }]}>
       <ScrollView
@@ -511,7 +561,9 @@ export function AddMealScreen() {
               onBlur={() => {
                 if (!query.trim()) setSearchActive(false);
               }}
-              placeholder="Search foods, meals, restaurants"
+              placeholder="Search, or type your whole meal"
+              maxLength={AI_TEXT_MAX}
+              editable={!aiBusy}
               placeholderTextColor={colors.textTertiary}
               returnKeyType="search"
               accessibilityLabel="Search foods"
@@ -540,6 +592,7 @@ export function AddMealScreen() {
 
         {q ? (
           <Animated.View entering={FadeIn.duration(180)} style={[styles.pad, styles.section]}>
+            {aiOnTop ? <View style={{ marginBottom: Spacing.lg }}>{aiCard}</View> : null}
             {savedResults.length ? (
               <View style={{ marginBottom: Spacing.lg }}>
                 <SectionHeader title="Saved meals" />
@@ -559,8 +612,8 @@ export function AddMealScreen() {
                 )}
               </>
             ) : null}
-            {otherResults.length + matchedSuggestions.length + presetResults.length + savedResults.length === 0 ? (
-              <AppText muted style={{ marginTop: Spacing.md }}>
+            {noResults && !aiBusy ? (
+              <AppText muted>
                 No matches for “{q}”. Try scanning the barcode, or add it below.
               </AppText>
             ) : null}
@@ -597,6 +650,7 @@ export function AddMealScreen() {
                 </View>
               ) : null;
             })}
+            {aiOnTop ? null : <View style={{ marginTop: Spacing.lg }}>{aiCard}</View>}
             <Button
               title={`Add “${q.length > 24 ? `${q.slice(0, 24)}…` : q}” as a preset`}
               variant="ghost"
@@ -743,8 +797,8 @@ export function AddMealScreen() {
                           label={row.food.name}
                           onChange={(g) => setItemGrams(row.key, g)}
                         />
-                        <AppText variant="labelS" faint tabular>
-                          · {Math.round(n.calories)} kcal
+                        <AppText variant="labelS" faint tabular numberOfLines={1} style={{ flexShrink: 1 }}>
+                          · {Math.round(n.calories)} kcal{isAiFood(row.food) ? ' · AI estimate' : ''}
                         </AppText>
                       </View>
                     </View>

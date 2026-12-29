@@ -1,0 +1,89 @@
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { cleanItems, cleanText, INSTRUCTIONS, replyJson, SCHEMA } from './parse.ts';
+
+/**
+ * "2 eggs and a paratha" → a list of foods with nutrition.
+ * The Gemini key lives only here, as the GEMINI_API_KEY secret. Only the typed
+ * sentence is sent to Google: no name, email or account id. Nothing is stored
+ * except how many times each person used it.
+ */
+const MODEL = 'gemini-3.5-flash-lite';
+const URL_ = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+const TIMEOUT_MS = 20_000;
+
+function adminKey(): string {
+  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (legacy) return legacy;
+  return JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default ?? '';
+}
+
+const admin = createClient(Deno.env.get('SUPABASE_URL')!, adminKey(), {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+const fail = (status: number, code: string, extra: Record<string, unknown> = {}) =>
+  Response.json({ code, ...extra }, { status });
+
+Deno.serve(async (req) => {
+  if (req.method !== 'POST') return fail(405, 'bad_request');
+
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const { data: auth } = await admin.auth.getUser(token);
+  const user = auth?.user;
+  if (!user) return fail(401, 'signed_out');
+
+  const body = await req.json().catch(() => null);
+  const text = cleanText(body?.text);
+  if (!text) return fail(400, 'bad_request');
+
+  const key = Deno.env.get('GEMINI_API_KEY')?.trim();
+  if (!key) return fail(503, 'not_ready');
+
+  const { data: take, error } = await admin.rpc('ai_take', { p_user: user.id, p_kind: 'text' });
+  if (error || !take) {
+    console.error('ai_take failed', error?.message);
+    return fail(500, 'failed');
+  }
+  if (!take.ok) return fail(429, take.code, { left: take.left, resets_at: take.resets_at });
+
+  const giveBack = async (status: number, code: string) => {
+    await admin.rpc('ai_give_back', { p_user: user.id, p_kind: 'text' });
+    return fail(status, code, { left: take.left + 1 });
+  };
+
+  try {
+    const res = await fetch(URL_, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: INSTRUCTIONS }] },
+        contents: [{ role: 'user', parts: [{ text }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseJsonSchema: SCHEMA,
+          maxOutputTokens: 4096,
+          thinkingConfig: { thinkingLevel: 'LOW' },
+        },
+      }),
+    });
+    if (!res.ok) {
+      // The status and Google's reason only; never what the person typed.
+      const why = await res.json().catch(() => null);
+      console.error('gemini', res.status, why?.error?.status);
+      if (res.status === 429 || res.status === 503) return await giveBack(503, 'busy');
+      if (res.status === 401 || res.status === 403 || why?.error?.message?.includes('API key')) {
+        return await giveBack(503, 'bad_key');
+      }
+      return await giveBack(502, 'failed');
+    }
+    const parsed = replyJson(await res.json());
+    if (!parsed) return await giveBack(502, 'failed');
+    const items = cleanItems(parsed);
+    if (!items.length) return await giveBack(422, 'no_food');
+    return Response.json({ items, left: take.left });
+  } catch (e) {
+    console.error('ai-meal', (e as Error)?.name);
+    return await giveBack(504, 'failed');
+  }
+});

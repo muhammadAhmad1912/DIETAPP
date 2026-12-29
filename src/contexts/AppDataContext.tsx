@@ -28,6 +28,7 @@ import {
 } from '@/services/supabase/inventory';
 import { localRepo } from '@/services/local/repository';
 import { isRestaurant } from '@/services/presets/presets';
+import { isAiId } from '@/utils/aiMeal';
 import { isMyPreset, isPresetId, MY_PRESET, type PresetInput } from '@/utils/presets';
 import {
   deleteSavedMeal as removeSavedMeal,
@@ -235,7 +236,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const toggleFavoriteFood = useCallback(
     async (food: Food) => {
       let foodId = food.id;
-      if (isPresetId(foodId)) {
+      if (isPresetId(foodId) || isAiId(foodId)) {
         foodId = (await localRepo.savePresetFood(food)).id;
       } else if (foodId.startsWith('inv-')) {
         const catalog = await localRepo.getFoods();

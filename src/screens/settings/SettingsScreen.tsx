@@ -14,7 +14,6 @@ import {
   saveNotificationSettings,
 } from '@/services/notifications/notifications';
 import { isSupabaseConfigured } from '@/services/supabase/client';
-import { aiService } from '@/services/ai';
 import { Spacing, Radius } from '@/theme/tokens';
 import type { NotificationSettings, ThemePreference } from '@/types/models';
 
@@ -261,7 +260,7 @@ export function SettingsScreen() {
             : 'missing .env keys'}
         </AppText>
         <AppText muted>
-          AI features: {aiService.status.replace('_', ' ')}
+          AI: turns a typed meal into foods (Google Gemini)
         </AppText>
       </Card>
     </Screen>

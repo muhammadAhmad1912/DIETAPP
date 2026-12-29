@@ -14,6 +14,7 @@ import { Spacing } from '@/theme/tokens';
 import type { MealType, SavedMealItem } from '@/types/models';
 import type { RootStackParamList } from '@/types/navigation';
 import { scaleByGrams } from '@/utils/nutrition';
+import { isAiId } from '@/utils/aiMeal';
 import { isPresetId } from '@/utils/presets';
 import { isSavedOnlyId } from '@/utils/savedMeals';
 
@@ -59,7 +60,7 @@ export function SaveMealScreen() {
       const next: SavedMealItem[] = [];
       for (const { food, grams } of draft) {
         const n = scaleByGrams(food, grams);
-        const id = isPresetId(food.id)
+        const id = isPresetId(food.id) || isAiId(food.id)
           ? (await localRepo.savePresetFood(food)).id
           : food.id.startsWith('inv-') || isSavedOnlyId(food.id)
             ? null

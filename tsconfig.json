@@ -14,5 +14,12 @@
   "include": [
     "**/*.ts",
     "**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "babel.config.js",
+    "android",
+    "ios",
+    "supabase/functions"
   ]
 }
