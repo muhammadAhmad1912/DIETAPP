@@ -27,13 +27,13 @@ export function IconButton({
   const { colors } = useTheme();
   const bg = {
     surface: colors.surface,
-    ink: colors.ink,
+    ink: colors.action,
     sunken: colors.surfaceMuted,
     lime: colors.lime,
   }[tone];
   const fg = {
     surface: colors.text,
-    ink: colors.lime,
+    ink: colors.onAction,
     sunken: colors.text,
     lime: colors.onLime,
   }[tone];

@@ -38,7 +38,7 @@ const RIGHT: Array<{ name: TabName; label: string; icon: LucideIcon }> = [
 
 export const TAB_BAR_HEIGHT = 58;
 
-/** Flush bottom bar: four tabs around a centre ink "log" button. */
+/** Flush bottom bar: four tabs around a centre "log" button. */
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -90,9 +90,9 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
             onPress={() =>
               parent?.navigate('AddMeal', { mealType: nextMealType(today?.meals ?? []) })
             }
-            style={[styles.logBtn, { backgroundColor: colors.ink }]}
+            style={[styles.logBtn, { backgroundColor: colors.action }]}
           >
-            <Plus size={26} color={colors.lime} strokeWidth={2.4} />
+            <Plus size={26} color={colors.onAction} strokeWidth={2.4} />
           </PressableScale>
         </View>
         {RIGHT.map(renderTab)}

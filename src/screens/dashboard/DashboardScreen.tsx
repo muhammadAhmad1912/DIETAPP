@@ -271,7 +271,7 @@ export function DashboardScreen() {
 
         {insight ? (
           <View style={styles.insight}>
-            <View style={[styles.insightIcon, { backgroundColor: colors.primary }]}>
+            <View style={[styles.insightIcon, { backgroundColor: colors.limeBackdrop }]}>
               <Sparkles size={15} color={colors.lime} strokeWidth={2} />
             </View>
             <AppText variant="body" muted style={{ flex: 1 }}>

@@ -13,6 +13,10 @@ const light = {
   surfaceMuted: '#ECE7DE', // sunken
   ink: '#14161B', // structure + primary actions
   onInk: '#FFFFFF',
+  // Icon-only action buttons (Log food, add). Ink flips to off-white in dark
+  // mode, where a lime icon would vanish, so dark uses a lime fill instead.
+  action: '#14161B',
+  onAction: '#C9F26B',
 
   // Text
   text: '#14161B',
@@ -26,6 +30,7 @@ const light = {
   // Brand
   primary: '#0F4D3F', // pine
   primaryMuted: '#DCEAE3',
+  limeBackdrop: '#0F4D3F', // sits behind a lime icon, dark in both themes
   lime: '#C9F26B', // single hero accent
   onLime: '#14161B',
   accent: '#FF6B3D',
@@ -62,6 +67,8 @@ const dark: typeof light = {
   surfaceMuted: '#22262C',
   ink: '#F3F1EC',
   onInk: '#14161B',
+  action: '#C9F26B',
+  onAction: '#14161B',
 
   text: '#F3F1EC',
   textSecondary: '#A3A8B2',
@@ -72,6 +79,7 @@ const dark: typeof light = {
 
   primary: '#86D9B4',
   primaryMuted: '#173229',
+  limeBackdrop: '#0F4D3F',
   lime: '#C9F26B',
   onLime: '#14161B',
   accent: '#FF7A50',
