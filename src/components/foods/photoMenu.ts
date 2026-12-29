@@ -2,10 +2,42 @@ import { Alert, Linking, Platform } from 'react-native';
 import {
   hasFoodPhoto,
   pickPhoto,
+  pickPlatePhoto,
   removeFoodPhoto,
   saveFoodPhoto,
+  type PlatePhoto,
 } from '@/services/photos/foodPhotos';
 import type { PhotoFood } from '@/utils/foodPhotos';
+
+function cameraOff() {
+  Alert.alert('Camera is off', 'Allow the camera in Settings to take food photos.', [
+    { text: 'Not now', style: 'cancel' },
+    { text: 'Open Settings', onPress: () => void Linking.openSettings() },
+  ]);
+}
+
+/** A photo of the whole plate, for the AI to read. */
+export function askForPlatePhoto(onPick: (photo: PlatePhoto) => void) {
+  const pick = async (from: 'camera' | 'library') => {
+    try {
+      const photo = await pickPlatePhoto(from);
+      if (photo === 'denied') cameraOff();
+      else if (photo) onPick(photo);
+    } catch {
+      Alert.alert('Could not use that photo', 'Please try again.');
+    }
+  };
+  Alert.alert(
+    'Photo of your food',
+    'Google’s AI reads the photo. This app doesn’t keep it. Leave out faces and cards.',
+    [
+      { text: 'Take photo', onPress: () => void pick('camera') },
+      { text: 'Choose from Photos', onPress: () => void pick('library') },
+      ...(Platform.OS === 'ios' ? [{ text: 'Cancel', style: 'cancel' as const }] : []),
+    ],
+    { cancelable: true },
+  );
+}
 
 /** Take, choose or remove. Calls back with a temporary photo, or null for remove. */
 export function askForPhoto(
@@ -18,10 +50,7 @@ export function askForPhoto(
     try {
       const uri = await pickPhoto(from);
       if (uri === 'denied') {
-        Alert.alert('Camera is off', 'Allow the camera in Settings to take food photos.', [
-          { text: 'Not now', style: 'cancel' },
-          { text: 'Open Settings', onPress: () => void Linking.openSettings() },
-        ]);
+        cameraOff();
       } else if (uri) await onChange(uri);
     } catch {
       failed();

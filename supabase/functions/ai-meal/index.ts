@@ -1,15 +1,23 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { cleanItems, cleanText, INSTRUCTIONS, replyJson, SCHEMA } from './parse.ts';
+import {
+  cleanImage,
+  cleanItems,
+  cleanText,
+  INSTRUCTIONS,
+  PHOTO_INSTRUCTIONS,
+  replyJson,
+  SCHEMA,
+} from './parse.ts';
 
 /**
- * "2 eggs and a paratha" → a list of foods with nutrition.
+ * "2 eggs and a paratha", or a photo of a plate → a list of foods with nutrition.
  * The Gemini key lives only here, as the GEMINI_API_KEY secret. Only the typed
- * sentence is sent to Google: no name, email or account id. Nothing is stored
- * except how many times each person used it.
+ * sentence or the photo is sent to Google: no name, email or account id.
+ * Nothing is stored or logged except how many times each person used it.
  */
 const MODEL = 'gemini-3.5-flash-lite';
 const URL_ = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
-const TIMEOUT_MS = 20_000;
+const TIMEOUT_MS = { text: 20_000, photo: 45_000 };
 
 function adminKey(): string {
   const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -51,12 +59,15 @@ Deno.serve(async (req) => {
 
   const body = await req.json().catch(() => null);
   const text = cleanText(body?.text);
-  if (!text) return fail(400, 'bad_request');
+  const image = body?.image == null ? null : cleanImage(body.image);
+  if (body?.image != null && !image) return fail(400, 'bad_photo');
+  const kind = image ? 'photo' : 'text';
+  if (!image && !text) return fail(400, 'bad_request');
 
   const key = geminiKey();
   if (!key) return fail(503, 'not_ready');
 
-  const { data: take, error } = await admin.rpc('ai_take', { p_user: user.id, p_kind: 'text' });
+  const { data: take, error } = await admin.rpc('ai_take', { p_user: user.id, p_kind: kind });
   if (error || !take) {
     console.error('ai_take failed', error?.message);
     return fail(500, 'failed');
@@ -64,23 +75,30 @@ Deno.serve(async (req) => {
   if (!take.ok) return fail(429, take.code, { left: take.left, resets_at: take.resets_at });
 
   const giveBack = async (status: number, code: string) => {
-    await admin.rpc('ai_give_back', { p_user: user.id, p_kind: 'text' });
+    await admin.rpc('ai_give_back', { p_user: user.id, p_kind: kind });
     return fail(status, code, { left: take.left + 1 });
   };
+
+  const parts = image
+    ? [
+        { inlineData: { mimeType: 'image/jpeg', data: image } },
+        { text: text ? `Note: ${text}` : 'No note.' },
+      ]
+    : [{ text }];
 
   try {
     const res = await fetch(URL_, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(TIMEOUT_MS[kind]),
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: INSTRUCTIONS }] },
-        contents: [{ role: 'user', parts: [{ text }] }],
+        systemInstruction: { parts: [{ text: image ? PHOTO_INSTRUCTIONS : INSTRUCTIONS }] },
+        contents: [{ role: 'user', parts }],
         generationConfig: {
           responseMimeType: 'application/json',
           responseJsonSchema: SCHEMA,
-          maxOutputTokens: 4096,
-          thinkingConfig: { thinkingLevel: 'LOW' },
+          maxOutputTokens: 8192,
+          thinkingConfig: { thinkingLevel: image ? 'MEDIUM' : 'LOW' },
         },
       }),
     });

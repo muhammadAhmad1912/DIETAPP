@@ -123,6 +123,47 @@ export async function pickPhoto(from: 'camera' | 'library'): Promise<string | nu
   return small.uri;
 }
 
+/** A photo of a plate for the AI: a small copy that is never kept. */
+export interface PlatePhoto {
+  uri: string;
+  base64: string;
+}
+
+/** Detailed enough to judge portions, small enough to upload quickly. */
+const PLATE_SIZE = 1024;
+
+export async function pickPlatePhoto(
+  from: 'camera' | 'library',
+): Promise<PlatePhoto | null | 'denied'> {
+  if (from === 'camera') {
+    const { granted } = await ImagePicker.requestCameraPermissionsAsync();
+    if (!granted) return 'denied';
+  }
+  // No cropping: the plate's edge and cutlery show how big the portion is.
+  const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8 };
+  const res =
+    from === 'camera'
+      ? await ImagePicker.launchCameraAsync(options)
+      : await ImagePicker.launchImageLibraryAsync(options);
+  const asset = res.canceled ? null : res.assets[0];
+  if (!asset) return null;
+  const context = ImageManipulator.manipulate(asset.uri);
+  if (Math.max(asset.width, asset.height) > PLATE_SIZE) {
+    context.resize(asset.width >= asset.height ? { width: PLATE_SIZE } : { height: PLATE_SIZE });
+  }
+  const small = await (await context.renderAsync()).saveAsync({
+    base64: true,
+    compress: 0.7,
+    format: SaveFormat.JPEG,
+  });
+  if (asset.uri.startsWith(Paths.cache.uri)) discard(asset.uri);
+  if (!small.base64) throw new Error('No image data');
+  return { uri: small.uri, base64: small.base64 };
+}
+
+/** Deletes the small copy once the AI is done with it. */
+export const discardPlatePhoto = (photo: PlatePhoto) => discard(photo.uri);
+
 /** Keep a picked photo for this food. */
 export async function saveFoodPhoto(food: PhotoFood, tempUri: string) {
   const dir = folder();

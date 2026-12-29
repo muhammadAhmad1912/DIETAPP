@@ -27,7 +27,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { Check, ChevronDown, Mic, Minus, Plus, ScanBarcode, Search, Sparkles, X } from 'lucide-react-native';
+import { Camera, Check, ChevronDown, Mic, Minus, Plus, ScanBarcode, Search, Sparkles, X } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Hairline } from '@/components/ui/Hairline';
@@ -39,7 +39,7 @@ import { PlannedMealPrompt, type PlannedMealChoice } from '@/components/ui/Plann
 import { AiAddCard } from '@/components/foods/AiAddCard';
 import { SavedMealRow } from '@/components/foods/SavedMealRow';
 import { FoodListItem } from '@/components/foods/FoodListItem';
-import { editFoodPhoto } from '@/components/foods/photoMenu';
+import { askForPlatePhoto, editFoodPhoto } from '@/components/foods/photoMenu';
 import { FoodTile, macroColor } from '@/components/foods/FoodTile';
 import { PresetBrowser } from '@/components/foods/PresetBrowser';
 import { useAppData } from '@/contexts/AppDataContext';
@@ -48,7 +48,7 @@ import { useMealDraft } from '@/contexts/MealDraftContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { MEAL_TYPES } from '@/constants/config';
 import { AI_TEXT_MAX, AiError, aiService } from '@/services/ai';
-import { useFoodPhoto } from '@/services/photos/foodPhotos';
+import { discardPlatePhoto, useFoodPhoto, type PlatePhoto } from '@/services/photos/foodPhotos';
 import { localRepo } from '@/services/local/repository';
 import { getDayPlan } from '@/services/mealPlan/mealPlan';
 import { usePresets } from '@/services/presets/presets';
@@ -146,6 +146,9 @@ export function AddMealScreen() {
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<{ text: string; message: string } | null>(null);
   const [aiLeft, setAiLeft] = useState<number | null>(null);
+  const [photoLeft, setPhotoLeft] = useState<number | null>(null);
+  /** Photo of the plate waiting to be read; the search box holds its note. */
+  const [plate, setPlate] = useState<PlatePhoto | null>(null);
   /** Basket rows whose AI estimate was just kept as a preset. */
   const [presetRows, setPresetRows] = useState<string[]>([]);
 
@@ -382,17 +385,48 @@ export function AddMealScreen() {
     searchBox.current?.focus();
   };
 
-  /** The typed or spoken sentence becomes foods in the basket, open so they can be checked. */
+  const openCamera = () => {
+    Keyboard.dismiss();
+    askForPlatePhoto((photo) => {
+      if (plate) discardPlatePhoto(plate);
+      setAiError(null);
+      setPlate(photo);
+    });
+  };
+
+  const dropPlate = () => {
+    if (plate) discardPlatePhoto(plate);
+    setPlate(null);
+    setAiError(null);
+    changeQuery('');
+  };
+
+  // Closing the screen with a photo still waiting must not leave the file behind.
+  const waitingPlate = useRef<PlatePhoto | null>(null);
+  useEffect(() => {
+    waitingPlate.current = plate;
+  }, [plate]);
+  useEffect(
+    () => () => {
+      if (waitingPlate.current) discardPlatePhoto(waitingPlate.current);
+    },
+    [],
+  );
+
+  /** The sentence or the photo becomes foods in the basket, open so they can be checked. */
   const addWithAi = async () => {
-    if (!query.trim() || aiBusy) return;
+    if ((!query.trim() && !plate) || aiBusy) return;
     setAiError(null);
     setAiBusy(true);
     Keyboard.dismiss();
     await new Promise((done) => setTimeout(done, 350));
     const text = latestQuery.current.trim() || query.trim();
     try {
-      const { items: found, left } = await aiService.readMealText(text);
-      setAiLeft(left);
+      const { items: found, left } = plate
+        ? await aiService.readMealPhoto(plate.base64, text)
+        : await aiService.readMealText(text);
+      if (plate) setPhotoLeft(left);
+      else setAiLeft(left);
       const entries = matchAiItems(found, {
         mine: await localRepo.getFoods(),
         pantry: inventoryItems.map(inventoryToFood),
@@ -400,10 +434,12 @@ export function AddMealScreen() {
       });
       entries.forEach(({ food, grams }) => addFood(food, grams));
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (plate) discardPlatePhoto(plate);
+      setPlate(null);
       changeQuery('');
       setTrayOpen(true);
     } catch (e) {
-      if (e instanceof AiError && e.left != null) setAiLeft(e.left);
+      if (e instanceof AiError && e.left != null) (plate ? setPhotoLeft : setAiLeft)(e.left);
       setAiError({
         text,
         message: e instanceof AiError ? e.message : 'Something went wrong. Try again.',
@@ -509,7 +545,8 @@ export function AddMealScreen() {
     );
   };
 
-  const q = query.trim();
+  // With a photo waiting, the box is its note, not a search.
+  const q = plate ? '' : query.trim();
   const otherResults = searchResults.filter(
     (f) => !matchedSuggestions.some((s) => s.food.id === f.id),
   );
@@ -544,8 +581,9 @@ export function AddMealScreen() {
   const aiCard = (
     <AiAddCard
       busy={aiBusy}
-      error={aiError?.text === q ? aiError.message : null}
-      left={aiLeft}
+      photo={plate != null}
+      error={aiError && (plate || aiError.text === q) ? aiError.message : null}
+      left={plate ? photoLeft : aiLeft}
       onPress={() => void addWithAi()}
     />
   );
@@ -607,13 +645,13 @@ export function AddMealScreen() {
                 if (!query.trim()) setSearchActive(false);
                 setVoiceHint(false);
               }}
-              placeholder="Search, or say your meal"
+              placeholder={plate ? 'Add a note (optional)' : 'Search or say it'}
               multiline
               submitBehavior="blurAndSubmit"
               maxLength={AI_TEXT_MAX}
               placeholderTextColor={colors.textTertiary}
               returnKeyType="search"
-              accessibilityLabel="Search foods"
+              accessibilityLabel={plate ? 'Note about the photo' : 'Search foods'}
               style={[styles.input, { color: colors.text }]}
             />
             {query ? (
@@ -621,14 +659,27 @@ export function AddMealScreen() {
                 <X size={17} color={colors.textTertiary} />
               </Pressable>
             ) : (
-              <Pressable
-                onPress={startVoice}
-                hitSlop={{ top: 14, bottom: 14, left: 10, right: 14 }}
-                accessibilityRole="button"
-                accessibilityLabel="Say your meal"
-              >
-                <Mic size={20} color={colors.text} strokeWidth={2} />
-              </Pressable>
+              <>
+                <Pressable
+                  onPress={startVoice}
+                  hitSlop={{ top: 14, bottom: 14, left: 10, right: 7 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={plate ? 'Say a note' : 'Say your meal'}
+                >
+                  <Mic size={20} color={colors.text} strokeWidth={2} />
+                </Pressable>
+                {plate ? null : (
+                  <Pressable
+                    onPress={openCamera}
+                    hitSlop={{ top: 14, bottom: 14, left: 7, right: 14 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Photo of your food"
+                    style={{ marginLeft: 4 }}
+                  >
+                    <Camera size={21} color={colors.text} strokeWidth={2} />
+                  </Pressable>
+                )}
+              </>
             )}
           </View>
           <IconButton
@@ -648,18 +699,43 @@ export function AddMealScreen() {
           >
             <Mic size={18} color={colors.primary} strokeWidth={2.2} />
             <AppText variant="labelM" style={{ flex: 1 }}>
-              Tap the mic on your keyboard, then say what you ate: “two eggs, a paratha and chai”.
+              {plate
+                ? 'Tap the mic on your keyboard, then say what the photo can’t show: “cooked in ghee”.'
+                : 'Tap the mic on your keyboard, then say what you ate: “two eggs, a paratha and chai”.'}
             </AppText>
           </Animated.View>
         ) : null}
 
-        {q ? null : (
+        {plate ? (
+          <Animated.View entering={FadeIn.duration(200)} style={[styles.pad, styles.plate]}>
+            <View>
+              <Image source={{ uri: plate.uri }} style={styles.plateImage} resizeMode="cover" />
+              {aiBusy ? null : (
+                <Pressable
+                  onPress={dropPlate}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove photo"
+                  style={[styles.plateClose, { backgroundColor: colors.surface }]}
+                >
+                  <X size={18} color={colors.text} strokeWidth={2.2} />
+                </Pressable>
+              )}
+            </View>
+            {aiCard}
+            <AppText variant="labelS" muted style={{ textAlign: 'center' }}>
+              A note helps most with what a photo can’t show: oil, ghee, sugar, or how much you left.
+            </AppText>
+          </Animated.View>
+        ) : null}
+
+        {q || plate ? null : (
           <View style={[styles.pad, { marginTop: Spacing.md }]}>
             <SegmentedTabs options={TABS} value={tab} onChange={setTab} />
           </View>
         )}
 
-        {q ? (
+        {plate ? null : q ? (
           <Animated.View entering={FadeIn.duration(180)} style={[styles.pad, styles.section]}>
             {aiOnTop ? <View style={{ marginBottom: Spacing.lg }}>{aiCard}</View> : null}
             {savedResults.length ? (
@@ -1207,6 +1283,18 @@ const styles = StyleSheet.create({
     maxHeight: 84,
     paddingTop: 0,
     paddingBottom: 0,
+  },
+  plate: { marginTop: Spacing.md, gap: 12 },
+  plateImage: { width: '100%', height: 260, borderRadius: 26 },
+  plateClose: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   voiceHint: {
     flexDirection: 'row',

@@ -32,6 +32,8 @@ interface AiAddCardProps {
   busy: boolean;
   /** Why the last try didn't work; tapping tries again. */
   error?: string | null;
+  /** Reading a photo instead of a sentence. */
+  photo?: boolean;
   /** AI adds left today, once known. */
   left?: number | null;
   onPress: () => void;
@@ -39,7 +41,7 @@ interface AiAddCardProps {
 }
 
 /** Turns the typed sentence into foods: a macro ring that spins while it works. */
-export function AiAddCard({ busy, error, left, onPress, style }: AiAddCardProps) {
+export function AiAddCard({ busy, error, photo, left, onPress, style }: AiAddCardProps) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!busy) return;
@@ -53,15 +55,19 @@ export function AiAddCard({ busy, error, left, onPress, style }: AiAddCardProps)
   const title = busy
     ? slow
       ? 'Working out the calories'
-      : 'Reading your meal'
+      : photo
+        ? 'Looking at your plate'
+        : 'Reading your meal'
     : error
       ? 'That didn’t work'
-      : 'Add it all with AI';
+      : photo
+        ? 'Read this photo with AI'
+        : 'Add it all with AI';
   const detail = busy
     ? 'This takes a few seconds'
     : error ??
       (left != null
-        ? `${left} left today`
+        ? `${left} ${photo ? (left === 1 ? 'photo ' : 'photos ') : ''}left today`
         : 'Finds the foods and calories');
 
   return (

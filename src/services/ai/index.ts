@@ -4,8 +4,8 @@ import type { AiItem } from '@/utils/aiMeal';
 
 /**
  * AI features. Every call goes to our own server function, which holds the
- * key; the app never talks to the AI provider. Photo, receipt and coaching
- * are still placeholders.
+ * key; the app never talks to the AI provider. Receipt and coaching are still
+ * placeholders.
  */
 
 /** Longest sentence the server accepts. */
@@ -29,6 +29,10 @@ function explain(code: string, resetsAt: unknown): string {
       return `You’ve used today’s AI adds.${back} Search still works.`;
     case 'limit_app':
       return `AI is fully used for today.${back} Search still works.`;
+    case 'limit_kind':
+      return `You’ve used today’s photos.${back} You can still type your meal.`;
+    case 'bad_photo':
+      return 'That photo couldn’t be read. Try another one.';
     case 'no_food':
       return 'I couldn’t find a food in that. Try “2 eggs and toast”.';
     case 'not_ready':
@@ -54,46 +58,50 @@ export interface AiMealSuggestionRequest {
   preferences?: string[];
 }
 
-export interface AiFoodEstimateRequest {
-  imageUri: string;
-  notes?: string;
-}
-
 export interface AiReceiptLine {
   name: string;
   quantity: number | null;
   unit: string | null;
 }
 
+type MealReply = { items: AiItem[]; left: number | null };
+
+async function readMeal(body: { text?: string; image?: string }, timeout: number): Promise<MealReply> {
+  if (!isSupabaseConfigured) throw new AiError(explain('not_ready', null));
+  const { data, error } = await supabase.functions.invoke<{ items: AiItem[]; left: number }>(
+    'ai-meal',
+    { body, timeout },
+  );
+  if (error) {
+    const res = (error as { context?: unknown }).context;
+    // A reply from the server says why; anything else never got there.
+    if (res && typeof (res as Response).json === 'function') {
+      const reply = await (res as Response).json().catch(() => null);
+      const message =
+        reply?.code === 'no_food' && body.image
+          ? 'I couldn’t see any food in that photo.'
+          : explain(reply?.code ?? '', reply?.resets_at);
+      throw new AiError(message, reply?.left ?? null);
+    }
+    throw new AiError('Can’t reach the AI. Check your internet. Search still works.');
+  }
+  if (!data?.items?.length) throw new AiError(explain('no_food', null));
+  return { items: data.items, left: data.left ?? null };
+}
+
 export const aiService = {
   /** "2 eggs and a paratha" → the foods in it. Throws an AiError to show as is. */
-  async readMealText(text: string): Promise<{ items: AiItem[]; left: number | null }> {
-    if (!isSupabaseConfigured) throw new AiError(explain('not_ready', null));
-    const { data, error } = await supabase.functions.invoke<{ items: AiItem[]; left: number }>(
-      'ai-meal',
-      { body: { text }, timeout: 30_000 },
-    );
-    if (error) {
-      const res = (error as { context?: unknown }).context;
-      // A reply from the server says why; anything else never got there.
-      if (res && typeof (res as Response).json === 'function') {
-        const body = await (res as Response).json().catch(() => null);
-        throw new AiError(explain(body?.code ?? '', body?.resets_at), body?.left ?? null);
-      }
-      throw new AiError('Can’t reach the AI. Check your internet. Search still works.');
-    }
-    if (!data?.items?.length) throw new AiError(explain('no_food', null));
-    return { items: data.items, left: data.left ?? null };
+  readMealText: (text: string) => readMeal({ text }, 30_000),
+
+  /** A plate → the foods on it, weighed by eye. The photo is not stored anywhere. */
+  async readMealPhoto(image: string, note: string): Promise<MealReply> {
+    const { items, left } = await readMeal(note ? { image, text: note } : { image }, 60_000);
+    // The photo shows the real portion, so its grams win over a usual serving.
+    return { items: items.map((i) => ({ ...i, weighed: true })), left };
   },
 
   async suggestMeal(_request: AiMealSuggestionRequest): Promise<never> {
     throw new Error('AI meal suggestions are not implemented yet.');
-  },
-
-  async estimateFoodFromImage(
-    _request: AiFoodEstimateRequest,
-  ): Promise<never> {
-    throw new Error('AI food estimation is not implemented yet.');
   },
 
   /**
