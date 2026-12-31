@@ -2,22 +2,26 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import {
   cleanImage,
   cleanItems,
+  cleanReceipt,
   cleanText,
   INSTRUCTIONS,
   PHOTO_INSTRUCTIONS,
+  RECEIPT_INSTRUCTIONS,
+  RECEIPT_SCHEMA,
   replyJson,
   SCHEMA,
 } from './parse.ts';
 
 /**
  * "2 eggs and a paratha", or a photo of a plate → a list of foods with nutrition.
+ * A photo of a receipt → the food that was bought.
  * The Gemini key lives only here, as the GEMINI_API_KEY secret. Only the typed
  * sentence or the photo is sent to Google: no name, email or account id.
  * Nothing is stored or logged except how many times each person used it.
  */
 const MODEL = 'gemini-3.5-flash-lite';
 const URL_ = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
-const TIMEOUT_MS = { text: 20_000, photo: 45_000 };
+const TIMEOUT_MS = { text: 20_000, photo: 45_000, receipt: 70_000 };
 
 function adminKey(): string {
   const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -61,7 +65,7 @@ Deno.serve(async (req) => {
   const text = cleanText(body?.text);
   const image = body?.image == null ? null : cleanImage(body.image);
   if (body?.image != null && !image) return fail(400, 'bad_photo');
-  const kind = image ? 'photo' : 'text';
+  const kind = image ? (body?.receipt === true ? 'receipt' : 'photo') : 'text';
   if (!image && !text) return fail(400, 'bad_request');
 
   const key = geminiKey();
@@ -82,9 +86,15 @@ Deno.serve(async (req) => {
   const parts = image
     ? [
         { inlineData: { mimeType: 'image/jpeg', data: image } },
-        { text: text ? `Note: ${text}` : 'No note.' },
+        { text: kind === 'receipt' ? 'The receipt.' : text ? `Note: ${text}` : 'No note.' },
       ]
     : [{ text }];
+
+  const ask = {
+    text: { rules: INSTRUCTIONS, schema: SCHEMA, tokens: 8192, thinking: 'LOW' },
+    photo: { rules: PHOTO_INSTRUCTIONS, schema: SCHEMA, tokens: 8192, thinking: 'MEDIUM' },
+    receipt: { rules: RECEIPT_INSTRUCTIONS, schema: RECEIPT_SCHEMA, tokens: 16384, thinking: 'MEDIUM' },
+  }[kind];
 
   try {
     const res = await fetch(URL_, {
@@ -92,13 +102,13 @@ Deno.serve(async (req) => {
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       signal: AbortSignal.timeout(TIMEOUT_MS[kind]),
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: image ? PHOTO_INSTRUCTIONS : INSTRUCTIONS }] },
+        systemInstruction: { parts: [{ text: ask.rules }] },
         contents: [{ role: 'user', parts }],
         generationConfig: {
           responseMimeType: 'application/json',
-          responseJsonSchema: SCHEMA,
-          maxOutputTokens: 8192,
-          thinkingConfig: { thinkingLevel: image ? 'MEDIUM' : 'LOW' },
+          responseJsonSchema: ask.schema,
+          maxOutputTokens: ask.tokens,
+          thinkingConfig: { thinkingLevel: ask.thinking },
         },
       }),
     });
@@ -114,7 +124,7 @@ Deno.serve(async (req) => {
     }
     const parsed = replyJson(await res.json());
     if (!parsed) return await giveBack(502, 'failed');
-    const items = cleanItems(parsed);
+    const items = kind === 'receipt' ? cleanReceipt(parsed) : cleanItems(parsed);
     if (!items.length) return await giveBack(422, 'no_food');
     return Response.json({ items, left: take.left });
   } catch (e) {

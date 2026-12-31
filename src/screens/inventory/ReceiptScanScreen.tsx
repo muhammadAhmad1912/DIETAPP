@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,7 +12,6 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { File } from 'expo-file-system';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
@@ -23,45 +23,61 @@ import { showToast } from '@/components/ui/Toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useInventory } from '@/contexts/InventoryContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { aiService } from '@/services/ai';
+import { AiError, aiService } from '@/services/ai';
+import { localRepo } from '@/services/local/repository';
+import {
+  discardPlatePhoto,
+  pickReceiptPhoto,
+  receiptFromCamera,
+  type PlatePhoto,
+} from '@/services/photos/foodPhotos';
+import { usePresets } from '@/services/presets/presets';
 import { addReceiptToPantry, getShoppingList, toBuy } from '@/services/shopping/shopping';
-import { formatAmount, matchPantryItem, stepFor, usualAmount } from '@/services/supabase/inventory';
+import {
+  formatAmount,
+  gramsPerUnit,
+  matchPantryItem,
+  stepFor,
+  usualAmount,
+} from '@/services/supabase/inventory';
 import { Gutter, Spacing } from '@/theme/tokens';
+import { receiptRows, settledRow, type ReceiptRow } from '@/utils/receipt';
 
 const EASE = Easing.out(Easing.cubic);
 const SMOOTH = LinearTransition.duration(240).easing(EASE);
 const UNITS = ['pcs', 'pack', 'g', 'kg', 'ml', 'L'];
 
-type Line = {
-  key: string;
-  name: string;
-  quantity: number;
-  unit: string;
-  on: boolean;
-  fromList: boolean;
-};
+type Line = ReceiptRow & { key: string };
 
 type Stage = 'camera' | 'reading' | 'review';
 
 let keySeq = 0;
 const nextKey = () => `l${++keySeq}`;
 
-/** Delete the photo straight away: receipts aren't kept. */
-function deletePhoto(uri: string | null) {
-  if (!uri) return;
-  try {
-    const f = new File(uri);
-    if (f.exists) f.delete();
-  } catch {
-    // Already gone (or never written): nothing to keep anyway.
-  }
-}
+const GROUPS: ReadonlyArray<{ group: Line['group']; title: string }> = [
+  { group: 'bought', title: 'On your receipt' },
+  { group: 'cook', title: 'For cooking · tick to add' },
+  { group: 'list', title: 'From your shopping list' },
+  { group: 'typed', title: 'Also bought' },
+];
+
+/** A row that didn't come from the receipt photo. */
+const plainRow = (r: Pick<ReceiptRow, 'name' | 'quantity' | 'unit' | 'on' | 'group'> & Partial<ReceiptRow>): Line => ({
+  key: nextKey(),
+  original: r.name,
+  printed: '',
+  unit_size_g: null,
+  food: null,
+  grocery_id: null,
+  pantry_item_id: null,
+  listOnly: false,
+  ...r,
+});
 
 /**
- * Receipt scanning: take a photo, check the list, add it all to the pantry
- * (ticking matching things off the shopping list). Reading the receipt
- * automatically is an AI placeholder for now, so the list starts from what's
- * on your shopping list and you tick or type the rest.
+ * Receipt scanning: photograph a receipt, check the list the AI read, add it
+ * all to the pantry (ticking matching things off the shopping list). Nothing
+ * is saved until the button is tapped, and the photo is deleted once read.
  */
 export function ReceiptScanScreen() {
   const { colors } = useTheme();
@@ -76,55 +92,79 @@ export function ReceiptScanScreen() {
   const [draft, setDraft] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const { rows: presets } = usePresets();
 
-  const startReview = async (photoUri: string | null) => {
+  const startReview = async (photo: PlatePhoto | null) => {
     setStage('reading');
+    setNote(null);
+    setFailed(false);
     let read: Line[] = [];
-    let aiNote: string | null = null;
-    if (photoUri) {
+    const waiting = toBuy(await getShoppingList());
+    if (photo) {
       try {
-        const res = await aiService.readReceipt({ imageUri: photoUri });
-        read = res.map((r) => ({
-          key: nextKey(),
-          name: r.name,
-          quantity: r.quantity ?? 1,
-          unit: r.unit ?? 'pcs',
-          on: true,
-          fromList: false,
-        }));
-      } catch {
-        aiNote = 'Reading receipts automatically is coming soon. Tick what you bought and add anything else below.';
+        const { items, left } = await aiService.readReceipt(photo.base64);
+        read = receiptRows(
+          items,
+          { list: waiting, pantry, mine: await localRepo.getFoods(), presets },
+          { gramsPerUnit, usualAmount },
+        ).map((r) => ({ ...r, key: nextKey() }));
+        setNote(
+          `Untick what you don’t want and fix any amounts.${
+            left != null ? ` ${left} receipt ${left === 1 ? 'scan' : 'scans'} left today.` : ''
+          }`,
+        );
+      } catch (e) {
+        setNote(e instanceof AiError ? e.message : 'That photo couldn’t be read. Type what you bought below.');
+        setFailed(true);
       } finally {
-        deletePhoto(photoUri);
+        discardPlatePhoto(photo);
       }
     }
-    // Things on your shopping list are the likely buys.
-    const list = await getShoppingList();
-    const fromList: Line[] = toBuy(list)
-      .filter((g) => !read.some((r) => r.name.trim().toLowerCase() === g.name.trim().toLowerCase()))
-      .map((g) => ({
-        key: nextKey(),
-        name: g.name,
-        quantity: g.quantity && g.quantity > 0 ? g.quantity : g.total_grams > 0 ? Math.round(g.total_grams) : 1,
-        unit: g.unit ?? (g.total_grams > 0 && !g.quantity ? 'g' : 'pcs'),
-        on: false,
-        fromList: true,
-      }));
-    setLines([...read, ...fromList]);
-    setNote(aiNote);
+    // Things on your shopping list that weren't on the receipt.
+    const found = new Set(read.map((r) => r.grocery_id));
+    const rest = waiting
+      .filter((g) => !found.has(g.id))
+      .map((g) =>
+        plainRow({
+          name: g.name,
+          quantity: g.quantity && g.quantity > 0 ? g.quantity : g.total_grams > 0 ? Math.round(g.total_grams) : 1,
+          unit: g.unit ?? (g.total_grams > 0 && !g.quantity ? 'g' : 'pcs'),
+          on: false,
+          group: 'list',
+          grocery_id: g.id,
+          pantry_item_id: g.pantry_item_id ?? null,
+        }),
+      );
+    // Keep anything typed before trying another photo.
+    setLines((old) => [...read, ...rest, ...old.filter((l) => l.group === 'typed')]);
     setStage('review');
   };
 
-  const takePhoto = async () => {
+  /** One photo at a time, so a double tap can't use two scans. */
+  const working = useRef(false);
+  const readPhoto = async (get: () => Promise<PlatePhoto | null>) => {
+    if (working.current) return;
+    working.current = true;
     try {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      const photo = await camera.current?.takePictureAsync({ quality: 0.5, shutterSound: false });
-      await startReview(photo?.uri ?? null);
+      const photo = await get();
+      if (photo) await startReview(photo);
     } catch {
-      await startReview(null);
+      setStage('camera');
+      Alert.alert('Could not use that photo', 'Please try again.');
+    } finally {
+      working.current = false;
     }
   };
 
+  const takePhoto = () =>
+    readPhoto(async () => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      const shot = await camera.current?.takePictureAsync({ quality: 0.8, shutterSound: false });
+      if (!shot) return null;
+      setStage('reading');
+      return receiptFromCamera(shot);
+    });
 
   const addLine = () => {
     const name = draft.trim();
@@ -132,14 +172,14 @@ export function ReceiptScanScreen() {
     const p = matchPantryItem(pantry, { name });
     setLines((ls) => [
       ...ls,
-      {
-        key: nextKey(),
+      plainRow({
         name,
         quantity: p ? usualAmount(p) : 1,
         unit: p?.unit ?? 'pcs',
         on: true,
-        fromList: false,
-      },
+        group: 'typed',
+        pantry_item_id: p?.id ?? null,
+      }),
     ]);
     setDraft('');
     void Haptics.selectionAsync();
@@ -149,18 +189,21 @@ export function ReceiptScanScreen() {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)));
 
   const chosen = lines.filter((l) => l.on && l.name.trim() && l.quantity > 0);
+  const forPantry = chosen.filter((l) => !settledRow(l).listOnly).length;
 
   const save = async () => {
     if (!user || !chosen.length) return;
     setSaving(true);
     try {
-      const n = await addReceiptToPantry(
-        chosen.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit })),
-        user.id,
-      );
+      const { stocked, ticked } = await addReceiptToPantry(chosen.map(settledRow), user.id);
       await refresh();
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      showToast({ message: `Added ${n} ${n === 1 ? 'thing' : 'things'} to your pantry`, duration: 3000 });
+      showToast({
+        message: stocked
+          ? `Added ${stocked} ${stocked === 1 ? 'thing' : 'things'} to your pantry`
+          : `Ticked ${ticked} off your shopping list`,
+        duration: 3000,
+      });
       navigation.goBack();
     } finally {
       setSaving(false);
@@ -177,10 +220,15 @@ export function ReceiptScanScreen() {
             Allow the camera to scan receipts
           </AppText>
           <AppText variant="body" muted style={{ textAlign: 'center' }}>
-            The photo is only used to read the receipt and is deleted straight after.
+            Google’s AI reads the photo. This app doesn’t keep it.
           </AppText>
           <Button title="Allow camera" variant="accent" onPress={() => void requestPermission()} />
-          <Button title="Type it instead" variant="secondary" onPress={() => void startReview(null)} />
+          <Button
+            title="Choose from Photos"
+            variant="secondary"
+            onPress={() => void readPhoto(pickReceiptPhoto)}
+          />
+          <Button title="Type it instead" variant="ghost" onPress={() => void startReview(null)} />
         </SafeAreaView>
       );
     }
@@ -191,9 +239,17 @@ export function ReceiptScanScreen() {
           <AppText variant="bodyStrong" color="#FFFFFF" style={{ textAlign: 'center' }}>
             Fit the whole receipt in the frame
           </AppText>
+          <AppText variant="labelS" color="#FFFFFF" style={{ textAlign: 'center', marginTop: 2 }}>
+            Google’s AI reads it. This app doesn’t keep the photo. Cover names and card details.
+          </AppText>
         </View>
         <View style={[styles.cameraBar, { paddingBottom: insets.bottom + Spacing.lg }]}>
-          <Pressable onPress={() => void startReview(null)} hitSlop={10} accessibilityRole="button">
+          <Pressable
+            onPress={() => void startReview(null)}
+            hitSlop={10}
+            accessibilityRole="button"
+            style={styles.cameraSide}
+          >
             <AppText variant="labelM" color="#FFFFFF">
               Type it instead
             </AppText>
@@ -206,7 +262,16 @@ export function ReceiptScanScreen() {
           >
             <View style={styles.shutterInner} />
           </Pressable>
-          <View style={{ width: 96 }} />
+          <Pressable
+            onPress={() => void readPhoto(pickReceiptPhoto)}
+            hitSlop={10}
+            accessibilityRole="button"
+            style={[styles.cameraSide, { alignItems: 'flex-end' }]}
+          >
+            <AppText variant="labelM" color="#FFFFFF">
+              From Photos
+            </AppText>
+          </Pressable>
         </View>
       </View>
     );
@@ -216,8 +281,9 @@ export function ReceiptScanScreen() {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
         <ActivityIndicator color={colors.primary} />
-        <AppText variant="body" muted>
-          Reading your receipt…
+        <AppText variant="bodyStrong">Reading your receipt</AppText>
+        <AppText variant="body" muted style={{ textAlign: 'center' }}>
+          A long one can take up to a minute.
         </AppText>
       </View>
     );
@@ -242,6 +308,18 @@ export function ReceiptScanScreen() {
             <AppText variant="labelM" muted>
               {note}
             </AppText>
+            {failed ? (
+              <Pressable
+                onPress={() => setStage('camera')}
+                hitSlop={8}
+                accessibilityRole="button"
+                style={{ marginTop: 8, alignSelf: 'flex-start' }}
+              >
+                <AppText variant="labelM" color={colors.primary}>
+                  Try another photo
+                </AppText>
+              </Pressable>
+            ) : null}
           </Animated.View>
         ) : (
           <AppText variant="body" muted style={{ marginTop: 4 }}>
@@ -249,39 +327,44 @@ export function ReceiptScanScreen() {
           </AppText>
         )}
 
-        {lines.some((l) => l.fromList) ? (
-          <AppText variant="overline" muted style={styles.label}>
-            From your shopping list
-          </AppText>
-        ) : null}
-        {lines.map((l, i) => (
-          <Animated.View key={l.key} layout={SMOOTH} entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)}>
-            {i > 0 && l.fromList === lines[i - 1]!.fromList ? <Hairline style={{ marginLeft: 44 }} /> : null}
-            {i > 0 && !l.fromList && lines[i - 1]!.fromList ? (
+        {GROUPS.map(({ group, title }) => {
+          const rows = lines.filter((l) => l.group === group);
+          return rows.length ? (
+            <View key={group}>
               <AppText variant="overline" muted style={styles.label}>
-                Also bought
+                {title}
               </AppText>
-            ) : null}
-            <LineRow
-              line={l}
-              onToggle={() => {
-                void Haptics.selectionAsync();
-                patch(l.key, { on: !l.on });
-              }}
-              onName={(name) => patch(l.key, { name })}
-              onStep={(dir) => {
-                const s = stepFor({ unit: l.unit }, l.quantity);
-                patch(l.key, { quantity: Math.max(s, Math.round((l.quantity + dir * s) * 100) / 100), on: true });
-              }}
-              onUnit={() => {
-                const next = UNITS[(UNITS.indexOf(l.unit) + 1) % UNITS.length] ?? 'pcs';
-                const quantity = next === 'g' || next === 'ml' ? Math.max(50, l.quantity) : l.quantity;
-                patch(l.key, { unit: next, quantity });
-              }}
-              onRemove={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
-            />
-          </Animated.View>
-        ))}
+              {rows.map((l, i) => (
+                <Animated.View
+                  key={l.key}
+                  layout={SMOOTH}
+                  entering={FadeIn.duration(180)}
+                  exiting={FadeOut.duration(150)}
+                >
+                  {i > 0 ? <Hairline style={{ marginLeft: 44 }} /> : null}
+                  <LineRow
+                    line={l}
+                    onToggle={() => {
+                      void Haptics.selectionAsync();
+                      patch(l.key, { on: !l.on });
+                    }}
+                    onName={(name) => patch(l.key, { name })}
+                    onStep={(dir) => {
+                      const s = stepFor({ unit: l.unit }, l.quantity);
+                      patch(l.key, { quantity: Math.max(s, Math.round((l.quantity + dir * s) * 100) / 100), on: true });
+                    }}
+                    onUnit={() => {
+                      const next = UNITS[(UNITS.indexOf(l.unit) + 1) % UNITS.length] ?? 'pcs';
+                      const quantity = next === 'g' || next === 'ml' ? Math.max(50, l.quantity) : l.quantity;
+                      patch(l.key, { unit: next, quantity });
+                    }}
+                    onRemove={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                  />
+                </Animated.View>
+              ))}
+            </View>
+          ) : null;
+        })}
 
         <View style={[styles.addField, { backgroundColor: colors.surface }]}>
           <Plus size={18} color={colors.textTertiary} strokeWidth={2.2} />
@@ -301,7 +384,13 @@ export function ReceiptScanScreen() {
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.md, backgroundColor: colors.background }]}>
         <Button
-          title={chosen.length ? `Add ${chosen.length} to pantry` : 'Tick what you bought'}
+          title={
+            !chosen.length
+              ? 'Tick what you bought'
+              : forPantry
+                ? `Add ${forPantry} to pantry`
+                : `Tick ${chosen.length} off your list`
+          }
           variant="accent"
           disabled={!chosen.length || saving}
           loading={saving}
@@ -343,12 +432,24 @@ function LineRow({
       >
         {line.on ? <Check size={14} color={colors.onInk} strokeWidth={3} /> : null}
       </Pressable>
-      <TextInput
-        value={line.name}
-        onChangeText={onName}
-        accessibilityLabel="Item name"
-        style={[styles.nameInput, { color: line.on ? colors.text : colors.textSecondary }]}
-      />
+      <View style={{ flex: 1 }}>
+        <TextInput
+          value={line.name}
+          onChangeText={onName}
+          accessibilityLabel="Item name"
+          style={[styles.nameInput, { color: line.on ? colors.text : colors.textSecondary }]}
+        />
+        {line.listOnly ? (
+          <AppText variant="labelS" color={colors.primary} numberOfLines={1}>
+            Ticks it off your list only
+          </AppText>
+        ) : null}
+        {line.printed ? (
+          <AppText variant="labelS" faint numberOfLines={1}>
+            {line.printed}
+          </AppText>
+        ) : null}
+      </View>
       <View style={[styles.stepper, { backgroundColor: colors.surface }]}>
         <Pressable onPress={() => onStep(-1)} style={styles.stepBtn} hitSlop={4} accessibilityLabel={`Less ${line.name}`}>
           <Minus size={14} color={colors.text} strokeWidth={2.4} />
@@ -362,7 +463,7 @@ function LineRow({
           <Plus size={14} color={colors.text} strokeWidth={2.4} />
         </Pressable>
       </View>
-      {line.fromList ? null : (
+      {line.group === 'list' ? null : (
         <Pressable onPress={onRemove} hitSlop={8} accessibilityLabel={`Remove ${line.name}`}>
           <X size={16} color={colors.textTertiary} />
         </Pressable>
@@ -393,6 +494,7 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.lg,
     backgroundColor: 'rgba(0,0,0,0.35)',
   },
+  cameraSide: { width: 104 },
   shutter: {
     width: 74,
     height: 74,
@@ -407,7 +509,7 @@ const styles = StyleSheet.create({
   label: { marginTop: Spacing.lg, marginBottom: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   check: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  nameInput: { flex: 1, fontSize: 16, paddingVertical: 4 },
+  nameInput: { fontSize: 16, paddingVertical: 4 },
   stepper: { flexDirection: 'row', alignItems: 'center', height: 32, borderRadius: 16 },
   stepBtn: { width: 28, height: 32, alignItems: 'center', justifyContent: 'center' },
   stepValue: { minWidth: 50, textAlign: 'center' },

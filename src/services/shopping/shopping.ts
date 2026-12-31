@@ -17,7 +17,7 @@ import {
 } from '@/services/supabase/inventory';
 import { suggestExpiry } from '@/services/pantry/expiry';
 import type { InventoryItem } from '@/types/database';
-import type { GroceryItem, GroceryList } from '@/types/models';
+import type { Food, GroceryItem, GroceryList } from '@/types/models';
 import { createId, toDateKey } from '@/utils/dates';
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -166,6 +166,16 @@ export type BoughtUndo = {
   createdPantryId: string | null;
 };
 
+/** What a receipt knows about something new, so logging it later has calories. */
+export type BoughtDetails = {
+  food?: Pick<
+    Food,
+    'brand' | 'barcode' | 'image_url' | 'calories' | 'protein_g' | 'carbs_g' | 'fat_g' | 'serving_size_g'
+  > | null;
+  /** Grams or ml in one piece or pack. */
+  unit_size_g?: number | null;
+};
+
 export type BoughtResult = {
   undo: BoughtUndo;
   name: string;
@@ -192,7 +202,7 @@ export function pantryMatch(pantry: InventoryItem[], g: GroceryItem): InventoryI
 export async function markBought(
   groceryId: string,
   userId: string,
-  { addNew = false }: { addNew?: boolean } = {},
+  { addNew = false, bought }: { addNew?: boolean; bought?: BoughtDetails } = {},
 ): Promise<BoughtResult | null> {
   const list = await getShoppingList();
   const g = list.items.find((i) => i.id === groceryId);
@@ -229,7 +239,9 @@ export async function markBought(
       inPantry: false,
     };
   } else {
-    const food = g.food_id ? (await localRepo.getFoods()).find((f) => f.id === g.food_id) : undefined;
+    const food =
+      bought?.food ??
+      (g.food_id ? (await localRepo.getFoods()).find((f) => f.id === g.food_id) : undefined);
     const unit = g.unit ?? (g.total_grams > 0 ? 'g' : 'pcs');
     const amount = g.quantity && g.quantity > 0 ? g.quantity : g.total_grams > 0 ? Math.round(g.total_grams) : 1;
     const item: InventoryItem = {
@@ -248,10 +260,10 @@ export async function markBought(
       carbs_g: food?.carbs_g ?? null,
       fat_g: food?.fat_g ?? null,
       serving_size_g: food?.serving_size_g ?? null,
-      source: 'shopping',
+      source: bought ? 'receipt' : 'shopping',
       expiry_date: suggestExpiry(g.name, null),
       low_at: null,
-      unit_size_g: null,
+      unit_size_g: gramsPerUnit(unit) ? null : bought?.unit_size_g ?? null,
       usual_qty: amount,
       shop_skip: false,
       deleted_at: null,
@@ -309,24 +321,53 @@ export async function undoBought(undo: BoughtUndo): Promise<void> {
   });
 }
 
-export type ReceiptLine = { name: string; quantity: number; unit: string };
+export type ReceiptLine = BoughtDetails & {
+  name: string;
+  quantity: number;
+  unit: string;
+  /** The shopping list entry this is, when known. */
+  grocery_id?: string | null;
+  pantry_item_id?: string | null;
+  /** An ingredient that was on the list: tick it off, keep it out of the pantry. */
+  listOnly?: boolean;
+};
 
 /**
  * Put a whole shop into the pantry: each line ticks off its match on the
  * shopping list (or is added and ticked straight away), topping up the
  * pantry item or creating it.
  */
-export async function addReceiptToPantry(lines: ReceiptLine[], userId: string): Promise<number> {
-  let added = 0;
+export async function addReceiptToPantry(
+  lines: ReceiptLine[],
+  userId: string,
+): Promise<{ stocked: number; ticked: number }> {
+  let stocked = 0;
+  let ticked = 0;
   for (const line of lines) {
     const name = line.name.trim();
     if (!name) continue;
-    const list = await addToShopping([{ name, quantity: line.quantity, unit: line.unit }]);
-    const g = toBuy(list).find((i) => norm(i.name) === norm(name));
+    let g = line.grocery_id
+      ? toBuy(await getShoppingList()).find((i) => i.id === line.grocery_id)
+      : undefined;
+    if (!g) {
+      const pantryId =
+        line.pantry_item_id ?? matchPantryItem(await getPantryItems(), { name })?.id ?? null;
+      const list = await addToShopping([
+        { name, quantity: line.quantity, unit: line.unit, pantry_item_id: pantryId },
+      ]);
+      g = toBuy(list).find(
+        (i) => (pantryId && i.pantry_item_id === pantryId) || norm(i.name) === norm(name),
+      );
+    }
     if (!g) continue;
     // The receipt amount wins over the list amount.
     await setShoppingQuantity(g.id, line.quantity, line.unit);
-    if (await markBought(g.id, userId, { addNew: true })) added += 1;
+    const done = await markBought(g.id, userId, {
+      addNew: !line.listOnly,
+      bought: { food: line.food, unit_size_g: line.unit_size_g },
+    });
+    if (done?.inPantry) stocked += 1;
+    else if (done) ticked += 1;
   }
-  return added;
+  return { stocked, ticked };
 }

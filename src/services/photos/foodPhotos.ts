@@ -131,6 +131,44 @@ export interface PlatePhoto {
 
 /** Detailed enough to judge portions, small enough to upload quickly. */
 const PLATE_SIZE = 1024;
+/** Receipts are long and the print is small. */
+const RECEIPT_SIZE = 2048;
+/** The server refuses anything bigger. */
+const MAX_BASE64 = 1_300_000;
+
+/** Small JPEG copy with its data; the picker's or camera's own copy is deleted. */
+async function shrink(
+  asset: { uri: string; width: number; height: number },
+  size: number,
+): Promise<PlatePhoto> {
+  try {
+    const context = ImageManipulator.manipulate(asset.uri);
+    if (Math.max(asset.width, asset.height) > size) {
+      context.resize(asset.width >= asset.height ? { width: size } : { height: size });
+    }
+    const image = await context.renderAsync();
+    let small = await image.saveAsync({ base64: true, compress: 0.7, format: SaveFormat.JPEG });
+    if ((small.base64?.length ?? 0) > MAX_BASE64) {
+      discard(small.uri);
+      small = await image.saveAsync({ base64: true, compress: 0.4, format: SaveFormat.JPEG });
+    }
+    if (!small.base64) throw new Error('No image data');
+    return { uri: small.uri, base64: small.base64 };
+  } finally {
+    if (asset.uri.startsWith(Paths.cache.uri)) discard(asset.uri);
+  }
+}
+
+/** A receipt the camera just took, ready for the AI. */
+export const receiptFromCamera = (shot: { uri: string; width: number; height: number }) =>
+  shrink(shot, RECEIPT_SIZE);
+
+/** A receipt from the photo library (or a screenshot of an online order). */
+export async function pickReceiptPhoto(): Promise<PlatePhoto | null> {
+  const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
+  const asset = res.canceled ? null : res.assets[0];
+  return asset ? shrink(asset, RECEIPT_SIZE) : null;
+}
 
 export async function pickPlatePhoto(
   from: 'camera' | 'library',
@@ -146,19 +184,7 @@ export async function pickPlatePhoto(
       ? await ImagePicker.launchCameraAsync(options)
       : await ImagePicker.launchImageLibraryAsync(options);
   const asset = res.canceled ? null : res.assets[0];
-  if (!asset) return null;
-  const context = ImageManipulator.manipulate(asset.uri);
-  if (Math.max(asset.width, asset.height) > PLATE_SIZE) {
-    context.resize(asset.width >= asset.height ? { width: PLATE_SIZE } : { height: PLATE_SIZE });
-  }
-  const small = await (await context.renderAsync()).saveAsync({
-    base64: true,
-    compress: 0.7,
-    format: SaveFormat.JPEG,
-  });
-  if (asset.uri.startsWith(Paths.cache.uri)) discard(asset.uri);
-  if (!small.base64) throw new Error('No image data');
-  return { uri: small.uri, base64: small.base64 };
+  return asset ? shrink(asset, PLATE_SIZE) : null;
 }
 
 /** Deletes the small copy once the AI is done with it. */
