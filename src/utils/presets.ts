@@ -160,12 +160,24 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
-/** A few home-made ideas that fit what's left today; a new mix each day. */
+/**
+ * A few home-made ideas that fit what's left today; a new mix each day that
+ * leans towards the food you like, and to protein when you still need it.
+ */
 export function presetIdeas(
   presets: PresetMeal[],
-  opts: { meal: MealType; remainingKcal: number | null; dateKey: string; skip: Food[]; limit: number },
+  opts: {
+    meal: MealType;
+    remainingKcal: number | null;
+    dateKey: string;
+    skip: Food[];
+    limit: number;
+    /** Cuisine → how much of it you eat (0–1). */
+    taste?: Map<string, number>;
+    wantProtein?: boolean;
+  },
 ): PresetMeal[] {
-  const { meal, remainingKcal, dateKey, skip, limit } = opts;
+  const { meal, remainingKcal, dateKey, skip, limit, taste, wantProtein } = opts;
   if (limit <= 0 || (remainingKcal != null && remainingKcal <= 0)) return [];
   return presets
     .filter(
@@ -175,8 +187,14 @@ export function presetIdeas(
         (remainingKcal == null || p.calories <= remainingKcal) &&
         !skip.some((f) => lower(f.name) === lower(p.name)),
     )
-    .map((p) => ({ p, h: hash(`${dateKey}:${p.id}`) }))
-    .sort((a, b) => a.h - b.h)
+    .map((p) => ({
+      p,
+      score:
+        hash(`${dateKey}:${p.id}`) / 2 ** 32 +
+        0.5 * (taste?.get(p.cuisine) ?? 0) +
+        (wantProtein && p.calories > 0 ? Math.min(0.6, (p.protein_g * 4) / p.calories) : 0),
+    }))
+    .sort((a, b) => b.score - a.score)
     .slice(0, limit)
     .map((x) => x.p);
 }

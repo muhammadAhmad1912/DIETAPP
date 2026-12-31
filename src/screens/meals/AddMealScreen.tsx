@@ -53,7 +53,15 @@ import { localRepo } from '@/services/local/repository';
 import { getDayPlan } from '@/services/mealPlan/mealPlan';
 import { usePresets } from '@/services/presets/presets';
 import { Fonts, Gutter, Spacing } from '@/theme/tokens';
-import type { Food, FoodSuggestion, MealType, PlannedFoodItem, SavedMeal } from '@/types/models';
+import type {
+  Food,
+  FoodSuggestion,
+  Meal,
+  MealItem,
+  MealType,
+  PlannedFoodItem,
+  SavedMeal,
+} from '@/types/models';
 import type { RootStackParamList } from '@/types/navigation';
 import { isAiFood, isAiId, looksLikeMeal, matchAiItems } from '@/utils/aiMeal';
 import { filterSuggestions, suggestionDetail } from '@/utils/foodSuggestions';
@@ -74,6 +82,7 @@ import {
   stepForFood,
   type PresetMeal,
 } from '@/utils/presets';
+import { cuisineTaste, goesWith, mealSets, needsProtein, smartPicks, type Budget } from '@/utils/smartPicks';
 import { isSavedOnlyId, savedMealEntries, sortSavedMeals } from '@/utils/savedMeals';
 import { plannedItemToDraftEntry } from '@/utils/plannedMeal';
 import { scaleByGrams } from '@/utils/nutrition';
@@ -87,6 +96,7 @@ const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
 /** The suggestion rail is topped up with library ideas to this many cards. */
 const RAIL_SIZE = 8;
 const SAVED_SHOWN = 3;
+const NO_HISTORY = { meals: [], items: [], foods: [] };
 const PLATE_H = 260;
 const PLATE_H_WRITING = 140;
 
@@ -139,6 +149,8 @@ export function AddMealScreen() {
   const latestQuery = useRef('');
   const [searchResults, setSearchResults] = useState<Food[]>([]);
   const [suggestions, setSuggestions] = useState<FoodSuggestion[]>([]);
+  /** Everything logged on this phone, for the suggestions. */
+  const [history, setHistory] = useState<{ meals: Meal[]; items: MealItem[]; foods: Food[] }>(NO_HISTORY);
   const [saving, setSaving] = useState(false);
   const [trayOpen, setTrayOpen] = useState(false);
   const [plannedItems, setPlannedItems] = useState<PlannedFoodItem[]>([]);
@@ -205,6 +217,21 @@ export function AddMealScreen() {
   }, [mealType, getSuggestedFoods, recentFoods]);
 
   React.useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const [meals, mealItems, foods] = await Promise.all([
+        localRepo.getMeals(),
+        localRepo.getMealItems(),
+        localRepo.getFoods(),
+      ]);
+      if (!cancelled) setHistory({ meals, items: mealItems, foods });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [recentFoods]);
+
+  React.useEffect(() => {
     if (!searchActive) return;
     let cancelled = false;
     const handle = setTimeout(() => {
@@ -234,11 +261,6 @@ export function AddMealScreen() {
     };
   }, [query, searchFoods, inventoryItems, searchActive, myPresets]);
 
-  const suggestedIds = useMemo(
-    () => new Set(suggestions.map((s) => s.food.id)),
-    [suggestions],
-  );
-
   const matchedSuggestions = useMemo(
     () => filterSuggestions(suggestions, query),
     [suggestions, query],
@@ -259,6 +281,54 @@ export function AddMealScreen() {
     }
     return map;
   }, [inventoryItems]);
+
+  // Calories still available today (only meaningful when logging for today).
+  const loggingToday = planDate === toDateKey() && today?.date === planDate;
+  const remainingKcal =
+    loggingToday && goals ? Math.round(goals.calorie_goal - today.calories) : null;
+  const budget = useMemo<Budget | null>(
+    () =>
+      loggingToday && goals && today
+        ? {
+            calories: goals.calorie_goal - today.calories,
+            protein_g: goals.protein_g - today.protein_g,
+            proteinShare: goals.calorie_goal > 0 ? (goals.protein_g * 4) / goals.calorie_goal : 0.2,
+          }
+        : null,
+    [loggingToday, goals, today],
+  );
+
+  const picks = useMemo(
+    () =>
+      smartPicks({
+        ...history,
+        mealType,
+        pantry: inventoryItems,
+        budget,
+        day: planDate,
+        limit: RAIL_SIZE,
+      }),
+    [history, mealType, inventoryItems, budget, planDate],
+  );
+  const suggestedIds = useMemo(
+    () => new Set(picks.flatMap((p) => (p.ownId ? [p.food.id, p.ownId] : [p.food.id]))),
+    [picks],
+  );
+  const pastMeals = useMemo(() => mealSets(history, planDate), [history, planDate]);
+  // Names only, so typing grams doesn't work this out again.
+  const basketNames = items.map((i) => i.food.name).join('\n');
+  /** Offered in the tray: what you usually have with the food you picked. */
+  const extras = useMemo(
+    () =>
+      goesWith({
+        sets: pastMeals,
+        foods: history.foods,
+        basket: basketNames ? basketNames.split('\n') : [],
+        pantry: inventoryItems,
+        day: planDate,
+      }),
+    [pastMeals, history.foods, basketNames, inventoryItems, planDate],
+  );
 
   const quickPicks = useMemo(() => {
     const invFoods = [...inventoryItems]
@@ -299,23 +369,30 @@ export function AddMealScreen() {
   const mealLabel =
     MEAL_TYPES.find((m) => m.value === mealType)?.label ?? 'Meal';
 
-  // Calories still available today (only meaningful when logging for today).
-  const loggingToday = planDate === toDateKey() && today?.date === planDate;
-  const remainingKcal =
-    loggingToday && goals ? Math.round(goals.calorie_goal - today.calories) : null;
-
-  // Your usual foods first, then home-made ideas from the library that fit.
+  // Your usual foods first, then home-made ideas from the library that fit,
+  // then usual foods that would take you over today's calories.
   const rail = useMemo(() => {
-    const usual = suggestions.map((s) => ({ food: s.food, grams: s.typical_grams, idea: false }));
+    const usual = picks.map((p) => ({ food: p.food, grams: p.grams, idea: false, reason: p.reason }));
+    const over = (s: (typeof usual)[number]) =>
+      remainingKcal != null &&
+      remainingKcal > 0 &&
+      scaleByGrams(s.food, s.grams).calories > remainingKcal;
     const ideas = presetIdeas(presets, {
       meal: mealType,
       remainingKcal,
       dateKey: planDate,
-      skip: suggestions.map((s) => s.food),
+      skip: picks.map((p) => p.food),
       limit: RAIL_SIZE - usual.length,
-    }).map((p) => ({ food: presetToFood(p), grams: p.serving_size_g, idea: true }));
-    return [...usual, ...ideas];
-  }, [suggestions, presets, mealType, remainingKcal, planDate]);
+      taste: cuisineTaste(history.items, presets),
+      wantProtein: needsProtein(budget),
+    }).map((p) => ({
+      food: presetToFood(p),
+      grams: p.serving_size_g,
+      idea: true,
+      reason: 'Something new' as string | null,
+    }));
+    return [...usual.filter((s) => !over(s)), ...ideas, ...usual.filter(over)];
+  }, [picks, presets, mealType, remainingKcal, planDate, history, budget]);
 
   // Highest-protein suggestion that still fits what's left today.
   const bestFitId = useMemo(() => {
@@ -869,6 +946,7 @@ export function AddMealScreen() {
                         bestFit={food.id === bestFitId}
                         quantity={getServingsForFood(food.id)}
                         approx={s.idea}
+                        reason={s.reason}
                         onAdd={() => addFood(food, s.grams)}
                         onAdjust={(d) => adjustServingsByFoodId(food.id, d * stepForFood(food))}
                       />
@@ -1035,6 +1113,42 @@ export function AddMealScreen() {
           </Animated.View>
         ) : null}
 
+        {extras.length > 0 && !saving ? (
+          <Animated.View entering={FadeIn.duration(180)} style={styles.extras}>
+            <AppText variant="labelS" muted>
+              Often with this
+            </AppText>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ gap: 6 }}
+            >
+              {extras.map((e) => (
+                <Pressable
+                  key={e.food.id}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    addFood(withPhoto(e.food), e.grams);
+                  }}
+                  hitSlop={{ top: 8, bottom: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add ${e.food.name}, your usual ${e.grams} grams`}
+                  style={({ pressed }) => [
+                    styles.extra,
+                    { borderColor: colors.border, opacity: pressed ? 0.5 : 1 },
+                  ]}
+                >
+                  <Plus size={12} color={colors.primary} strokeWidth={2.8} />
+                  <AppText variant="labelM" numberOfLines={1} style={{ maxWidth: 150 }}>
+                    {e.food.name}
+                  </AppText>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </Animated.View>
+        ) : null}
+
         <View style={styles.trayBar}>
           <Pressable
             style={styles.traySummary}
@@ -1168,6 +1282,7 @@ function SuggestionCard({
   bestFit,
   quantity,
   approx,
+  reason,
   onAdd,
   onAdjust,
 }: {
@@ -1177,6 +1292,8 @@ function SuggestionCard({
   quantity: number;
   /** Library estimate: show "~" before the calories. */
   approx?: boolean;
+  /** Why it is suggested. */
+  reason: string | null;
   onAdd: () => void;
   onAdjust: (delta: number) => void;
 }) {
@@ -1237,6 +1354,11 @@ function SuggestionCard({
             {Math.round(n.protein_g)} g protein
           </AppText>
         </View>
+        {reason ? (
+          <AppText variant="labelS" color={colors.primary} numberOfLines={1}>
+            {reason}
+          </AppText>
+        ) : null}
       </View>
     </View>
   );
@@ -1375,6 +1497,17 @@ const styles = StyleSheet.create({
     paddingLeft: 6,
     paddingRight: 8,
     borderRadius: 11,
+    borderWidth: 1,
+  },
+  extras: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
+  extra: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 30,
+    paddingLeft: 9,
+    paddingRight: 12,
+    borderRadius: 15,
     borderWidth: 1,
   },
   gramsBox: {
