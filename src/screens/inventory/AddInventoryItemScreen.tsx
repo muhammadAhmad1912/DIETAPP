@@ -86,7 +86,10 @@ export function AddInventoryItemScreen() {
   };
 
   return (
-    <Screen scroll>
+    <Screen
+      scroll
+      footer={<Button title="Save to inventory" onPress={save} loading={loading} style={{ flex: 1 }} />}
+    >
       <AppText variant="titleL">Add food</AppText>
       <AppText muted style={{ marginBottom: Spacing.md }}>
         Save to your inventory with optional nutrition info.
@@ -200,13 +203,6 @@ export function AddInventoryItemScreen() {
           tint={colors.cardFat}
         />
       </Card>
-
-      <Button
-        title="Save to inventory"
-        onPress={save}
-        loading={loading}
-        style={{ marginTop: Spacing.md, marginBottom: Spacing.xl }}
-      />
     </Screen>
   );
 }

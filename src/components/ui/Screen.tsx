@@ -2,11 +2,14 @@ import React from 'react';
 import { ScrollView, StyleSheet, View, type ViewProps } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScrollWithFooter } from '@/components/ui/ScrollWithFooter';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Spacing } from '@/theme/tokens';
 
 interface ScreenProps extends ViewProps {
   scroll?: boolean;
+  /** Buttons pinned under the scrolling content; needs `scroll`. */
+  footer?: React.ReactNode;
   padded?: boolean;
   /** Soft enter transition for screen content (default on). */
   animated?: boolean;
@@ -15,6 +18,7 @@ interface ScreenProps extends ViewProps {
 export function Screen({
   children,
   scroll,
+  footer,
   padded = true,
   animated = true,
   style,
@@ -52,7 +56,11 @@ export function Screen({
       style={[styles.safe, { backgroundColor: colors.background }]}
       edges={['top', 'left', 'right']}
     >
-      {scroll ? (
+      {scroll && footer ? (
+        <ScrollWithFooter footer={footer} contentContainerStyle={styles.scroll}>
+          {body}
+        </ScrollWithFooter>
+      ) : scroll ? (
         <ScrollView
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"

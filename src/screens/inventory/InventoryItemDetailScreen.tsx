@@ -105,8 +105,37 @@ export function InventoryItemDetailScreen() {
     }
   };
 
+  const confirmDelete = () => {
+    Alert.alert('Delete food?', item.name, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          await removeItem(item.id);
+          navigation.goBack();
+        },
+      },
+    ]);
+  };
+
   return (
-    <Screen scroll>
+    <Screen
+      scroll
+      footer={
+        <>
+          <Button
+            title="Delete"
+            variant="danger"
+            accessibilityLabel="Delete food"
+            disabled={saving}
+            style={styles.delete}
+            onPress={confirmDelete}
+          />
+          <Button title="Save changes" onPress={save} loading={saving} style={styles.save} />
+        </>
+      }
+    >
       <AppText variant="titleL">Edit food</AppText>
       <AppText muted style={{ marginBottom: Spacing.md }}>
         Source: {item.source}
@@ -199,31 +228,6 @@ export function InventoryItemDetailScreen() {
           tint={colors.cardFat}
         />
       </Card>
-
-      <Button
-        title="Save changes"
-        onPress={save}
-        loading={saving}
-        style={{ marginTop: Spacing.sm }}
-      />
-      <Button
-        title="Delete food"
-        variant="danger"
-        style={{ marginTop: Spacing.sm, marginBottom: Spacing.xl }}
-        onPress={() => {
-          Alert.alert('Delete food?', item.name, [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Delete',
-              style: 'destructive',
-              onPress: async () => {
-                await removeItem(item.id);
-                navigation.goBack();
-              },
-            },
-          ]);
-        }}
-      />
     </Screen>
   );
 }
@@ -231,4 +235,6 @@ export function InventoryItemDetailScreen() {
 const styles = StyleSheet.create({
   section: { gap: Spacing.sm, marginBottom: Spacing.md },
   row: { flexDirection: 'row', gap: Spacing.sm },
+  delete: { flex: 1, paddingHorizontal: Spacing.sm },
+  save: { flex: 2 },
 });
