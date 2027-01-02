@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  Image,
   Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,7 +27,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { Camera, Check, ChevronDown, Minus, Plus, ScanBarcode, Search, Sparkles, X } from 'lucide-react-native';
+import { Camera, Check, ChevronDown, Minus, Plus, ScanBarcode, Search, X } from 'lucide-react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Hairline } from '@/components/ui/Hairline';
@@ -40,15 +40,22 @@ import { AiAddCard } from '@/components/foods/AiAddCard';
 import { SavedMealRow } from '@/components/foods/SavedMealRow';
 import { FoodListItem } from '@/components/foods/FoodListItem';
 import { askForPlatePhoto, editFoodPhoto } from '@/components/foods/photoMenu';
-import { FoodTile, macroColor } from '@/components/foods/FoodTile';
+import { FoodTile } from '@/components/foods/FoodTile';
 import { PresetBrowser } from '@/components/foods/PresetBrowser';
+import {
+  FavoriteBubble,
+  ForYouCard,
+  KindPicker,
+  PantryTile,
+  type PickKind,
+} from '@/components/foods/QuickPicks';
 import { useAppData } from '@/contexts/AppDataContext';
 import { useInventory } from '@/contexts/InventoryContext';
 import { useMealDraft } from '@/contexts/MealDraftContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { MEAL_TYPES } from '@/constants/config';
 import { AI_TEXT_MAX, AiError, aiService } from '@/services/ai';
-import { discardPlatePhoto, useFoodPhoto, type PlatePhoto } from '@/services/photos/foodPhotos';
+import { discardPlatePhoto, type PlatePhoto } from '@/services/photos/foodPhotos';
 import { localRepo } from '@/services/local/repository';
 import { getDayPlan } from '@/services/mealPlan/mealPlan';
 import { usePresets } from '@/services/presets/presets';
@@ -93,17 +100,21 @@ const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
   { value: 'mine', label: 'My foods' },
   { value: 'presets', label: 'Presets' },
 ];
-/** The suggestion rail is topped up with library ideas to this many cards. */
+/** Suggestions are topped up with library ideas to this many cards. */
 const RAIL_SIZE = 8;
-const SAVED_SHOWN = 3;
+/** Suggestions on screen before "Show more". */
+const PICKS_SHOWN = 5;
+const RECENT_SHOWN = 12;
+const GRID_GAP = 12;
 const NO_HISTORY = { meals: [], items: [], foods: [] };
 const PLATE_H = 260;
 const PLATE_H_WRITING = 140;
 
-/** "Log food": meal pills, search + scan, suggestions that fit, quick picks, sticky tray. */
+/** "Log food": meal pills, search + scan, one kind of food at a time, sticky tray. */
 export function AddMealScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const { width: screenW } = useWindowDimensions();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'AddMeal'>>();
@@ -141,7 +152,9 @@ export function AddMealScreen() {
     (route.params?.mealType as MealType) || 'lunch',
   );
   const [tab, setTab] = useState<Tab>('mine');
-  const [allSaved, setAllSaved] = useState(false);
+  /** Which kind of food My foods shows. */
+  const [kind, setKind] = useState<PickKind>('forYou');
+  const [allPicks, setAllPicks] = useState(false);
   const { rows: presets } = usePresets();
   const [query, setQuery] = useState('');
   const [searchActive, setSearchActive] = useState(false);
@@ -268,15 +281,18 @@ export function AddMealScreen() {
 
   /** "2 pcs left" for pantry foods, so you can see what you have. */
   const pantryDetail = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { left: string; per: string | null }>();
     for (const item of inventoryItems) {
       const qty = Number(item.quantity);
       const amount = Number.isInteger(qty) ? String(qty) : qty.toFixed(1);
       map.set(
         `inv-${item.id}`,
         qty > 0
-          ? `${amount} ${item.unit} left · ${Math.round(item.calories ?? 0)} kcal per ${item.serving_size_g ?? 100} g`
-          : 'Out of stock',
+          ? {
+              left: `${amount} ${item.unit} left`,
+              per: `${Math.round(item.calories ?? 0)} kcal per ${item.serving_size_g ?? 100} g`,
+            }
+          : { left: 'Out of stock', per: null },
       );
     }
     return map;
@@ -310,10 +326,6 @@ export function AddMealScreen() {
       }),
     [history, mealType, inventoryItems, budget, planDate],
   );
-  const suggestedIds = useMemo(
-    () => new Set(picks.flatMap((p) => (p.ownId ? [p.food.id, p.ownId] : [p.food.id]))),
-    [picks],
-  );
   const pastMeals = useMemo(() => mealSets(history, planDate), [history, planDate]);
   // Names only, so typing grams doesn't work this out again.
   const basketNames = items.map((i) => i.food.name).join('\n');
@@ -330,18 +342,18 @@ export function AddMealScreen() {
     [pastMeals, history.foods, basketNames, inventoryItems, planDate],
   );
 
-  const quickPicks = useMemo(() => {
-    const invFoods = [...inventoryItems]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map(inventoryToFood);
-    return {
-      favorites: favorites.filter((f) => !suggestedIds.has(f.id)),
-      recent: recentFoods.filter(
-        (r) => !favorites.some((f) => f.id === r.id) && !suggestedIds.has(r.id),
-      ),
-      inventory: invFoods,
-    };
-  }, [favorites, recentFoods, inventoryItems, suggestedIds]);
+  const pantryFoods = useMemo(
+    () =>
+      [...inventoryItems]
+        // What you have first, then what has run out.
+        .sort(
+          (a, b) =>
+            Number(Number(b.quantity) > 0) - Number(Number(a.quantity) > 0) ||
+            a.name.localeCompare(b.name),
+        )
+        .map(inventoryToFood),
+    [inventoryItems],
+  );
 
   // Product photos live on pantry items (from the barcode lookup). Any food
   // that matches a pantry item by barcode or name borrows its photo.
@@ -603,11 +615,28 @@ export function AddMealScreen() {
   }, [trayCount, bump]);
   const bumpStyle = useAnimatedStyle(() => ({ transform: [{ scale: bump.value }] }));
 
+  const pantryLine = (id: string) => {
+    const d = pantryDetail.get(id);
+    return d ? [d.left, d.per].filter(Boolean).join(' · ') : undefined;
+  };
+
+  const holdFood = (food: Food) =>
+    isMyPreset(food) ? navigation.navigate('PresetForm', { foodId: food.id }) : editFoodPhoto(food);
+
+  /** What every kind of card needs to add, adjust and edit a food. */
+  const pickProps = (food: Food, grams?: number) => ({
+    food,
+    quantity: getServingsForFood(food.id),
+    onAdd: () => addFood(food, grams),
+    onAdjust: (delta: number) => adjustServingsByFoodId(food.id, delta * stepForFood(food)),
+    onLongPress: () => holdFood(food),
+  });
+
   const renderRow = (food: Food, opts: { detail?: string; grams?: number; key: string; clearQuery?: boolean }) => (
     <FoodListItem
       key={opts.key}
       food={withPhoto(food)}
-      detail={opts.detail ?? pantryDetail.get(food.id)}
+      detail={opts.detail ?? pantryLine(food.id)}
       quantity={getServingsForFood(food.id)}
       onAdd={() => {
         addFood(food, opts.grams);
@@ -615,11 +644,7 @@ export function AddMealScreen() {
       }}
       onAdjust={(delta) => adjustServingsByFoodId(food.id, delta * stepForFood(food))}
       onToggleFavorite={() => void toggleFavoriteFood(food)}
-      onLongPress={
-        isMyPreset(food)
-          ? () => navigation.navigate('PresetForm', { foodId: food.id })
-          : () => editFoodPhoto(food)
-      }
+      onLongPress={() => holdFood(food)}
     />
   );
 
@@ -631,6 +656,9 @@ export function AddMealScreen() {
     );
   };
 
+  /** Width of one tile when `n` sit side by side. */
+  const gridWidth = (n: number) => Math.floor((screenW - Gutter * 2 - GRID_GAP * (n - 1)) / n);
+
   const q = query.trim();
   const otherResults = searchResults.filter(
     (f) => !matchedSuggestions.some((s) => s.food.id === f.id),
@@ -640,8 +668,9 @@ export function AddMealScreen() {
     ? savedSorted.filter((m) => m.name.toLowerCase().includes(q.toLowerCase())).slice(0, 6)
     : [];
   // With an empty basket the pill logs straight away; otherwise it joins the basket.
-  const renderSaved = (m: SavedMeal) => (
+  const renderSaved = (m: SavedMeal, card = false) => (
     <SavedMealRow
+      card={card}
       key={m.id}
       meal={m}
       action={items.length ? 'Add' : 'Log'}
@@ -819,7 +848,7 @@ export function AddMealScreen() {
             {savedResults.length ? (
               <View style={{ marginBottom: Spacing.lg }}>
                 <SectionHeader title="Saved meals" />
-                {savedResults.map(renderSaved)}
+                {savedResults.map((m) => renderSaved(m))}
               </View>
             ) : null}
             {matchedSuggestions.length > 0 ? (
@@ -900,90 +929,103 @@ export function AddMealScreen() {
           </Animated.View>
         ) : (
           <>
-            {savedSorted.length ? (
-              <View style={[styles.pad, styles.section]}>
-                <SectionHeader title="Saved meals" meta="Hold to edit" />
-                {(allSaved ? savedSorted : savedSorted.slice(0, SAVED_SHOWN)).map(renderSaved)}
-                {savedSorted.length > SAVED_SHOWN ? (
-                  <Pressable
-                    onPress={() => setAllSaved((v) => !v)}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    style={{ paddingTop: Spacing.sm }}
-                  >
-                    <AppText variant="labelM" color={colors.primary}>
-                      {allSaved ? 'Show fewer' : `Show all ${savedSorted.length}`}
-                    </AppText>
-                  </Pressable>
-                ) : null}
-              </View>
-            ) : null}
-
-            {rail.length > 0 ? (
-              <View style={styles.section}>
-                <View style={[styles.pad, styles.railHead]}>
-                  <Sparkles size={17} color={colors.primary} strokeWidth={2} />
-                  <AppText variant="titleM" style={{ flex: 1 }} numberOfLines={1}>
+            <KindPicker value={kind} onChange={setKind} />
+            <Animated.View
+              key={kind}
+              entering={FadeIn.duration(180)}
+              style={[styles.pad, { marginTop: Spacing.lg }]}
+            >
+              {kind === 'forYou' ? (
+                <View style={styles.cards}>
+                  <AppText variant="labelM" muted>
                     {remainingKcal != null && remainingKcal > 0
-                      ? `Fits your ${mealLabel.toLowerCase()} · ${remainingKcal.toLocaleString()} kcal left`
-                      : `${rail.some((s) => s.idea) ? 'Ideas' : 'Usual'} for ${mealLabel.toLowerCase()}`}
+                      ? `For ${mealLabel.toLowerCase()} · ${remainingKcal.toLocaleString()} kcal left today`
+                      : `Ideas for ${mealLabel.toLowerCase()}`}
                   </AppText>
-                </View>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={[styles.pad, styles.rail]}
-                  decelerationRate="fast"
-                  snapToInterval={SUG_W + 12}
-                >
-                  {rail.map((s) => {
+                  {(allPicks ? rail : rail.slice(0, PICKS_SHOWN)).map((s) => {
                     const food = withFavoriteFlag(s.food);
                     return (
-                      <SuggestionCard
+                      <ForYouCard
                         key={`sug-${food.id}`}
-                        food={food}
+                        {...pickProps(food, s.grams)}
                         grams={s.grams}
                         bestFit={food.id === bestFitId}
-                        quantity={getServingsForFood(food.id)}
                         approx={s.idea}
                         reason={s.reason}
-                        onAdd={() => addFood(food, s.grams)}
-                        onAdjust={(d) => adjustServingsByFoodId(food.id, d * stepForFood(food))}
                       />
                     );
                   })}
-                </ScrollView>
-              </View>
-            ) : null}
-
-            {quickPicks.inventory.length > 0 ? (
-              <View style={[styles.pad, styles.section]}>
-                <SectionHeader title="In your pantry" meta={`${quickPicks.inventory.length}`} />
-                {quickPicks.inventory.map((food) => renderRow(withFavoriteFlag(food), { key: `inv-${food.id}` }))}
-              </View>
-            ) : null}
-            <View style={[styles.pad, styles.section]}>
-              <SectionHeader title="Your favorites" />
-              {quickPicks.favorites.length === 0 ? (
-                <AppText variant="labelM" faint style={{ marginTop: Spacing.sm }}>
-                  Tap the star on any food to keep it here.
-                </AppText>
-              ) : (
-                quickPicks.favorites.map((food) =>
-                  renderRow({ ...food, is_favorite: true }, { key: `fav-${food.id}` }),
+                  {rail.length > PICKS_SHOWN ? (
+                    <Pressable
+                      onPress={() => setAllPicks((v) => !v)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      style={{ alignSelf: 'center', paddingVertical: 6 }}
+                    >
+                      <AppText variant="labelM" color={colors.primary}>
+                        {allPicks ? 'Show fewer' : `Show ${rail.length - PICKS_SHOWN} more`}
+                      </AppText>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : kind === 'pantry' ? (
+                pantryFoods.length ? (
+                  <View style={styles.grid}>
+                    {pantryFoods.map((raw) => {
+                      const food = withFavoriteFlag(raw);
+                      const stock = pantryDetail.get(food.id);
+                      return (
+                        <PantryTile
+                          key={food.id}
+                          {...pickProps(food)}
+                          width={gridWidth(2)}
+                          left={stock?.left ?? ''}
+                          per={stock?.per ?? null}
+                          onToggleFavorite={() => void toggleFavoriteFood(food)}
+                        />
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <EmptyKind text="Your pantry is empty. Food you add in Pantry shows here." />
                 )
+              ) : kind === 'meals' ? (
+                savedSorted.length ? (
+                  <View style={styles.cards}>
+                    {savedSorted.map((m) => renderSaved(m, true))}
+                    <AppText variant="labelS" faint style={{ textAlign: 'center' }}>
+                      Tap a meal to change it first. Hold to edit it for good.
+                    </AppText>
+                  </View>
+                ) : (
+                  <EmptyKind text="No saved meals yet. Save a meal you eat often and log it here in one tap." />
+                )
+              ) : kind === 'favorites' ? (
+                favorites.length ? (
+                  <View style={[styles.grid, { rowGap: Spacing.lg }]}>
+                    {favorites.map((raw) => {
+                      const food = { ...withPhoto(raw), is_favorite: true };
+                      return (
+                        <FavoriteBubble
+                          key={food.id}
+                          {...pickProps(food)}
+                          width={gridWidth(3)}
+                          onToggleFavorite={() => void toggleFavoriteFood(food)}
+                        />
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <EmptyKind text="Tap the star on any food to keep it here." />
+                )
+              ) : recentFoods.length ? (
+                recentFoods
+                  .slice(0, RECENT_SHOWN)
+                  .map((food) => renderRow(withFavoriteFlag(food), { key: `rec-${food.id}` }))
+              ) : (
+                <EmptyKind text="Foods you log show here." />
               )}
-            </View>
-
-            {quickPicks.recent.length > 0 ? (
-              <View style={[styles.pad, styles.section]}>
-                <SectionHeader title="Recently logged" />
-                {quickPicks.recent
-                  .slice(0, 6)
-                  .map((food) => renderRow(withFavoriteFlag(food), { key: `rec-${food.id}` }))}
-              </View>
-            ) : null}
-
+            </Animated.View>
           </>
         )}
       </ScrollView>
@@ -1217,7 +1259,6 @@ export function AddMealScreen() {
   );
 }
 
-const SUG_W = 188;
 
 /** Tap to type an exact amount, e.g. 150 g. */
 function GramsInput({
@@ -1276,91 +1317,11 @@ function GramsInput({
   );
 }
 
-function SuggestionCard({
-  food,
-  grams,
-  bestFit,
-  quantity,
-  approx,
-  reason,
-  onAdd,
-  onAdjust,
-}: {
-  food: Food;
-  grams: number;
-  bestFit: boolean;
-  quantity: number;
-  /** Library estimate: show "~" before the calories. */
-  approx?: boolean;
-  /** Why it is suggested. */
-  reason: string | null;
-  onAdd: () => void;
-  onAdjust: (delta: number) => void;
-}) {
-  const { colors } = useTheme();
-  const n = scaleByGrams(food, grams);
-  const tint = macroColor(colors, food);
-  const inMeal = quantity > 0;
-  const photo = useFoodPhoto(food) ?? food.image_url;
-
+function EmptyKind({ text }: { text: string }) {
   return (
-    <View style={{ width: SUG_W, gap: 10 }}>
-      <PressableScale
-        onPress={inMeal ? () => onAdjust(1) : onAdd}
-        onLongPress={() => editFoodPhoto(food)}
-        accessibilityRole="button"
-        accessibilityLabel={`Add ${food.name}, ${Math.round(n.calories)} calories`}
-        style={[styles.sugArt, { backgroundColor: `${tint}1F`, overflow: 'hidden' }]}
-      >
-        {photo ? (
-          <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-        ) : (
-          <AppText variant="displayXL" color={tint} style={styles.sugInitial}>
-            {food.name.trim().charAt(0).toUpperCase()}
-          </AppText>
-        )}
-        <View style={styles.sugTop}>
-          {bestFit ? (
-            <View style={[styles.badge, { backgroundColor: colors.lime }]}>
-              <AppText variant="labelM" color={colors.onLime}>
-                Best fit
-              </AppText>
-            </View>
-          ) : (
-            <View />
-          )}
-        </View>
-        <View style={[styles.sugAdd, { backgroundColor: inMeal ? colors.lime : colors.surface }]}>
-          {inMeal ? (
-            <AppText variant="labelM" color={colors.onLime} tabular>
-              {quantity % 1 === 0 ? quantity : quantity.toFixed(1)}×
-            </AppText>
-          ) : (
-            <Plus size={20} color={colors.text} strokeWidth={2.2} />
-          )}
-        </View>
-      </PressableScale>
-      <View style={{ gap: 2 }}>
-        <AppText variant="bodyStrong" numberOfLines={1}>
-          {food.name}
-        </AppText>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <AppText variant="labelM" muted tabular>
-            {approx ? '~' : ''}
-            {Math.round(n.calories)} kcal
-          </AppText>
-          <View style={[styles.dot, { backgroundColor: colors.protein }]} />
-          <AppText variant="labelM" muted tabular>
-            {Math.round(n.protein_g)} g protein
-          </AppText>
-        </View>
-        {reason ? (
-          <AppText variant="labelS" color={colors.primary} numberOfLines={1}>
-            {reason}
-          </AppText>
-        ) : null}
-      </View>
-    </View>
+    <AppText muted style={{ textAlign: 'center', paddingVertical: Spacing.lg }}>
+      {text}
+    </AppText>
   );
 }
 
@@ -1431,38 +1392,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   section: { marginTop: Spacing.xl },
-  railHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 14,
-  },
-  rail: { gap: 12 },
-  sugArt: {
-    height: 196,
-    borderRadius: 26,
-    overflow: 'hidden',
-    justifyContent: 'space-between',
-    padding: 12,
-  },
-  sugInitial: {
-    position: 'absolute',
-    right: -6,
-    bottom: -22,
-    fontSize: 150,
-    lineHeight: 160,
-    opacity: 0.35,
-  },
-  sugTop: { flexDirection: 'row' },
-  badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
-  sugAdd: {
-    alignSelf: 'flex-end',
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  cards: { gap: 12 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP },
   dot: { width: 6, height: 6, borderRadius: 3 },
   tray: {
     borderTopLeftRadius: 28,

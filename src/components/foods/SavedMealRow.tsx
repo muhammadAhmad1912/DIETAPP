@@ -12,6 +12,7 @@ export function SavedMealRow({
   meal,
   action,
   disabled,
+  card,
   onAction,
   onOpen,
   onEdit,
@@ -19,13 +20,15 @@ export function SavedMealRow({
   meal: SavedMeal;
   action: string;
   disabled?: boolean;
+  /** Outlined card instead of a row with a line under it. */
+  card?: boolean;
   onAction: () => void;
   onOpen: () => void;
   onEdit: () => void;
 }) {
   const { colors } = useTheme();
   return (
-    <View>
+    <View style={card && [styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <View style={styles.row}>
         <Pressable
           style={styles.main}
@@ -55,13 +58,14 @@ export function SavedMealRow({
           </AppText>
         </PressableScale>
       </View>
-      <Hairline />
+      {card ? null : <Hairline />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
+  card: { borderWidth: 1, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 6 },
   main: { flex: 1, gap: 2 },
   pill: { height: 36, paddingHorizontal: 18, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 });
